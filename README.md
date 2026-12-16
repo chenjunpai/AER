@@ -10,7 +10,7 @@
 
 归档 NetCDF 并按变量取数可选**体积模式**，需要恢复原文件的每个字节可选**精确模式**。以中文规范为准，规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
 
-## 在 Linux 上开始
+## Linux 步骤
 
 需要 Python 3.10 以上、NumPy、zstandard。读取、导出或比较 NetCDF 文件需要系统 NetCDF-C 动态库。Debian / Ubuntu 可安装 build-essential 与 libnetcdf-dev。若库不在搜索路径，设置 `AER_NETCDF_LIB` 为动态库路径。测试平台为 Linux x86-64，其他平台未验证。输出路径必须是新文件，所在文件系统要支持硬链接。
 
@@ -26,7 +26,7 @@ python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
 
 源码目录中的 `make` 构建 C99 整数核心。源码目录下的 `python -m aer_nc` 自动加载它。随附的纯 Python wheel 和 zipapp 可单独使用，默认编码器为 portable，仍可慢速解码所有规范模式。为已安装的工具或 zipapp 启用原生核心，执行 `export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"`。只加载自己编译或信任的动态库。
 
-## 在 Windows 上开始
+## Windows 步骤
 
 以下 PowerShell 配置可作为起点。项目已在 Linux x86-64 上测试，原生 Windows 运行尚未验证。请在项目根目录执行命令。使用支持硬链接的本地文件系统，例如 NTFS，并为输出选择新文件名。
 
