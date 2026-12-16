@@ -8,7 +8,84 @@
 
 该项目用于压缩 NetCDF 文件以便于节省在硬盘购买上的开销。
 
-归档 NetCDF 并按变量取数可选**体积模式**，需要恢复原文件的每个字节可选**精确模式**。以中文规范为准，规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
+归档 NetCDF 并按变量取数可选**体积模式**，需要恢复原文件的每个字节可选**精确模式**。以中文规范为准，规范开头列出 1.0 至 3.0 的效率对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
+
+## 一、文件体积对比
+
+以下为 ERA5 样本的完整归档大小，单位为 MiB（1 MiB = 1,048,576 字节）。各文件独立编码，含文件头、负载和目录。体积模式使用 128 × 128 窗口和完整搜索。单层包含 120 个时次，气压层包含 48 个时次、8 层和 5 个气象变量。
+
+| 数据集 | 原始 NetCDF | AER 1.1 | AER 2.0 | AER 3.0 |
+|---|---|---|---|---|
+| 瞬时场 | 17.25 | 9.88 | 9.41 | 9.31 |
+| 累计场 | 2.25 | 1.54 | 1.50 | 1.50 |
+| 单层合计 | 19.50 | 11.42 | 10.91 | 10.81 |
+| 气压层 | 56.41 | 35.48 | 33.39 | 25.56 |
+
+| 指标 | 原始 NC | AER 1.1 | AER 2.0 | AER 3.0 |
+|---|---|---|---|---|
+| 单层 · 节省空间 | — | 8.08 MiB | 8.59 MiB | 8.69 MiB |
+| 单层 · 空间节省率 | — | 41.46% | 44.05% | 44.56% |
+| 单层 · 相对 NC 压缩倍数 | — | 1.71× | 1.79× | 1.80× |
+| 气压层 · 节省空间 | — | 20.93 MiB | 23.01 MiB | 30.85 MiB |
+| 气压层 · 空间节省率 | — | 37.11% | 40.80% | 54.69% |
+| 气压层 · 相对 NC 压缩倍数 | — | 1.59× | 1.69× | 2.21× |
+| 气压层 · bit/气象值（含元数据） | — | 9.460 | 8.905 | 6.816 |
+| 气压层 · 相对 Float32 压缩倍数 | — | 3.38× | 3.59× | 4.69× |
+
+节省率 = (1 − 归档字节数 / 原始 NC 字节数) × 100%。气压层 Float32 比较以 31,457,280 个气象值为基准。单层未报告可用于同口径计算的原始 Float32 值数。表中大小和比率分别由字节数计算并四舍五入。
+
+1.0 发布记录仅有单层整体近似值（体积模式约 11.42 MiB），没有气压层实测值。表中 1.1 为原版复测，2.0 为依据规范与同系列源码重建的基线，3.0 使用本包 3.0.1 工具。2.0 重建版单层合计比历史记录多 10 字节。相对 2.0，3.0 单层少 105,027 字节（0.92%），气压层少 8,214,785 字节（23.46%）。
+
+## 二、两种无损模式对比
+
+| 模式 / 样本 | 原始 NC (MiB) | AER 1.1 (MiB) | AER 2.0 (MiB) | AER 3.0 (MiB) |
+|---|---|---|---|---|
+| 单层合计 · 体积 | 19.50 | 11.42 | 10.91 | 10.81 |
+| 单层合计 · 精确 | 19.50 | 19.38 | 19.38 | 19.38 |
+| 气压层 · 体积 | 56.41 | 35.48 | 33.39 | 25.56 |
+| 气压层 · 精确 | 56.41 | 56.33 | 56.32 | 56.32 |
+
+- **体积模式（Compact）**保留受支持的 NetCDF 数据模型、类型、属性和未缩放存储值的每一位，支持按变量和切片读取。文件布局、过滤器和字节序可能变化。
+- **精确模式（Bytewise）**按字节恢复原件并核对 SHA-256，读取变量前须解包。任意文件（包括 GRIB）均可使用此模式。
+- **实验性原件重建**仅用于可信文件。气压层样本的 3.0 体积归档加 11,165 字节附属文件共 26,812,805 字节（25.57 MiB），在测试环境中重现 80 个 HDF5 压缩块并通过原件 SHA-256 验证。此方法依赖兼容的 DEFLATE 输出，不能替代标准精确模式。
+
+## 三、指标对比
+
+下表依据版本规范整理。旧版归档兼容性以读取器支持范围为准，旧读取器不能读取修订 3。表中 — 表示未列为该版能力。
+
+| 技术指标 | 1.0 | 1.1 | 2.0 | 3.0 |
+|---|---|---|---|---|
+| 文件修订号 | 1 | 1 | 2 | 3 |
+| 目录记录 | JSON 六元数组 | 同 1.0 | 73 字节定长 | 75 字节定长 |
+| 整数模式 | 0–6 | 0–6 | 0–10 | 0–14 |
+| 跨块引用 | 上一时间位置 | 同 1.0 | 同 1.0 | 时间或层等前置轴，距离 1–256 |
+| 最多解码块数（含目标块） | 6 | 6 | 6 | 8 |
+| 读取修订号 | 1 | 1 | 1, 2 | 1, 2, 3 |
+| xarray 接口 | — | ✓ | ✓ | ✓ |
+| 宽邻域与父块联合预测 | — | — | — | ✓ |
+| 独立文件级参考读取器 | — | — | ✓ | ✓ |
+| 空间与时间预测 | ✓ | ✓ | ✓ | ✓ |
+| 自适应算术编码 | ✓ | ✓ | ✓ | ✓ |
+| 八邻域定点预测 | — | — | ✓ | ✓ |
+| 平滑残差上下文 | — | — | ✓ | ✓ |
+| 分块随机读取 | ✓ | ✓ | ✓ | ✓ |
+
+3.0 使用定点预测、二进制算术流和跨块引用。GCC 14.2、x86-64、`-Os -DAER_DECODE_ONLY` 下整数解码目标文件的 `.text` 为 2,625 字节，不含目录、运行库、Python 和工作内存。首轮气压层完整搜索耗时 240.533 秒，快速搜索为 98.878 秒。优化内存分配后的复测分别为 217.008 和 76.511 秒，归档与首轮逐字节相同。计时仅代表所测环境。
+
+## 四、大规模存储成本推算
+
+以下按 ERA5 单层实测字节比例线性推算，采用十进制单位（1 TB = 1,000 GB）。仅作容量估算，实际压缩率取决于数据特征。
+
+| 原始 NC 数据量 | AER 1.1 | AER 2.0 | AER 3.0 | 3.0 节省空间 |
+|---|---|---|---|---|
+| 1 GB | 585.4 MB | 559.5 MB | 554.4 MB | 445.6 MB |
+| 100 GB | 58.54 GB | 55.95 GB | 55.44 GB | 44.56 GB |
+| 1 TB | 585.4 GB | 559.5 GB | 554.4 GB | 445.6 GB |
+| 10 TB | 5.854 TB | 5.595 TB | 5.544 TB | 4.456 TB |
+| 100 TB | 58.54 TB | 55.95 TB | 55.44 TB | 44.56 TB |
+| 1 PB | 585.4 TB | 559.5 TB | 554.4 TB | 445.6 TB |
+
+气压层 3.0 体积模式在本次样本节省 54.69%，不能直接外推到其他场。逐文件字节数、SHA-256、环境和复测方法见 [bench/comparison.csv](bench/comparison.csv)、[复现说明](REPRODUCE.md)及[中文规范](docs/AER-NC-3.0.1-CN.md)。
 
 ## Linux 步骤
 
@@ -184,6 +261,83 @@ Written by Junpai Chen
 This project is used to compress NetCDF files in order to reduce the cost of purchasing hard drives.
 
 Archive NetCDF files and retrieve data by variable with **Compact Mode**. Choose **Bytewise Mode** to restore every byte of the original file. The Chinese specification is authoritative. The opening of the specification compares the technology from versions 1.0 through 3.0 and reports ERA5 compression efficiency. See the [retest records](bench/comparison.csv) for per-file data.
+
+## 1. File Size Comparison
+
+The table reports complete ERA5 archive sizes in MiB (1 MiB = 1,048,576 bytes). Files were encoded independently, including headers, payloads and directories. Compact Mode used 128 × 128 windows and full search. The single-level sample contains 120 time steps. The pressure-level sample contains 48 time steps, 8 levels and 5 meteorological variables.
+
+| Dataset | Original NetCDF | AER 1.1 | AER 2.0 | AER 3.0 |
+|---|---|---|---|---|
+| Instantaneous field | 17.25 | 9.88 | 9.41 | 9.31 |
+| Accumulated field | 2.25 | 1.54 | 1.50 | 1.50 |
+| Single-level total | 19.50 | 11.42 | 10.91 | 10.81 |
+| Pressure levels | 56.41 | 35.48 | 33.39 | 25.56 |
+
+| Metric | Original NC | AER 1.1 | AER 2.0 | AER 3.0 |
+|---|---|---|---|---|
+| Single levels · Space saved | — | 8.08 MiB | 8.59 MiB | 8.69 MiB |
+| Single levels · Space saved (%) | — | 41.46% | 44.05% | 44.56% |
+| Single levels · Ratio vs NC | — | 1.71× | 1.79× | 1.80× |
+| Pressure levels · Space saved | — | 20.93 MiB | 23.01 MiB | 30.85 MiB |
+| Pressure levels · Space saved (%) | — | 37.11% | 40.80% | 54.69% |
+| Pressure levels · Ratio vs NC | — | 1.59× | 1.69× | 2.21× |
+| Pressure levels · bits per meteorological value (including overhead) | — | 9.460 | 8.905 | 6.816 |
+| Pressure levels · ratio vs raw Float32 | — | 3.38× | 3.59× | 4.69× |
+
+Space saved = (1 − archive bytes / original NC bytes) × 100%. The pressure-level Float32 comparison uses 31,457,280 meteorological values. A comparable raw Float32 value count is not reported for the single-level sample. Sizes and ratios are rounded independently from byte counts.
+
+The 1.0 release record contains only an approximate single-level total of 11.42 MiB in Compact Mode and no pressure-level measurement. The table uses a 1.1 original-tool retest, a 2.0 baseline reconstructed from the specification and related source, and the 3.0.1 tools for 3.0. The reconstructed 2.0 single-level total exceeds the historical record by 10 bytes. Relative to 2.0, 3.0 saves 105,027 bytes (0.92%) on single levels and 8,214,785 bytes (23.46%) on pressure levels.
+
+## 2. Lossless Mode Comparison
+
+| Mode / sample | Original NC (MiB) | AER 1.1 (MiB) | AER 2.0 (MiB) | AER 3.0 (MiB) |
+|---|---|---|---|---|
+| Single-level total · Compact | 19.50 | 11.42 | 10.91 | 10.81 |
+| Single-level total · Bytewise | 19.50 | 19.38 | 19.38 | 19.38 |
+| Pressure levels · Compact | 56.41 | 35.48 | 33.39 | 25.56 |
+| Pressure levels · Bytewise | 56.41 | 56.33 | 56.32 | 56.32 |
+
+- **Compact Mode** preserves supported NetCDF data models, types, attributes and every bit of unscaled stored values. It supports variable and slice reads. File layout, filters and byte order may change.
+- **Bytewise Mode** restores the original bytes and checks SHA-256. Unpack before reading variables. It accepts arbitrary files, including GRIB.
+- **Experimental original-file reconstruction** is for trusted files only. For the pressure-level sample, the 3.0 compact archive plus an 11,165-byte sidecar totals 26,812,805 bytes (25.57 MiB). The test environment reproduced all 80 HDF5 compressed chunks and verified the original SHA-256. This requires compatible DEFLATE output and does not replace standard Bytewise Mode.
+
+## 3. Technical Capabilities
+
+The table summarizes the version specifications. Reader compatibility depends on the supported revisions. Older readers cannot read revision 3. A dash indicates a feature not listed for that version.
+
+| Feature | 1.0 | 1.1 | 2.0 | 3.0 |
+|---|---|---|---|---|
+| File revision | 1 | 1 | 2 | 3 |
+| Directory records | JSON six-element arrays | Same as 1.0 | 73 bytes, fixed | 75 bytes, fixed |
+| Integer modes | 0–6 | 0–6 | 0–10 | 0–14 |
+| Cross-block references | Previous time position | Same as 1.0 | Same as 1.0 | Leading axes including time or level, distance 1–256 |
+| Maximum blocks decoded, including target | 6 | 6 | 6 | 8 |
+| Readable revisions | 1 | 1 | 1, 2 | 1, 2, 3 |
+| xarray interface | — | Yes | Yes | Yes |
+| Wide-neighborhood and parent joint prediction | — | — | — | Yes |
+| Independent file-level reference reader | — | — | Yes | Yes |
+| Spatial and temporal prediction | Yes | Yes | Yes | Yes |
+| Adaptive arithmetic coding | Yes | Yes | Yes | Yes |
+| Eight-neighbor fixed-point prediction | — | — | Yes | Yes |
+| Smooth residual context | — | — | Yes | Yes |
+| Block random access | Yes | Yes | Yes | Yes |
+
+Version 3.0 uses fixed-point prediction, a binary arithmetic stream and cross-block references. With GCC 14.2 on x86-64 and `-Os -DAER_DECODE_ONLY`, the integer decoder object's `.text` is 2,625 bytes, excluding directory handling, runtime libraries, Python and working memory. The initial pressure-level full search took 240.533 seconds and fast search took 98.878 seconds. After memory-allocation optimization, repeat runs took 217.008 and 76.511 seconds respectively, producing byte-identical archives to the initial runs. Timings apply to the tested environment.
+
+## 4. Large-Scale Storage Estimates
+
+These linear estimates use the measured ERA5 single-level byte ratios and decimal units (1 TB = 1,000 GB). Actual compression depends on the data.
+
+| Original NC | AER 1.1 | AER 2.0 | AER 3.0 | Space saved in 3.0 |
+|---|---|---|---|---|
+| 1 GB | 585.4 MB | 559.5 MB | 554.4 MB | 445.6 MB |
+| 100 GB | 58.54 GB | 55.95 GB | 55.44 GB | 44.56 GB |
+| 1 TB | 585.4 GB | 559.5 GB | 554.4 GB | 445.6 GB |
+| 10 TB | 5.854 TB | 5.595 TB | 5.544 TB | 4.456 TB |
+| 100 TB | 58.54 TB | 55.95 TB | 55.44 TB | 44.56 TB |
+| 1 PB | 585.4 TB | 559.5 TB | 554.4 TB | 445.6 TB |
+
+Compact Mode saved 54.69% on the pressure-level sample. This result cannot be assumed for other fields. See [bench/comparison.csv](bench/comparison.csv), the [reproduction guide](REPRODUCE.md) and the [English specification](docs/AER-NC-3.0.1-EN.md) for per-file sizes, SHA-256, environment and reproduction methods.
 
 ## Getting Started on Linux
 
