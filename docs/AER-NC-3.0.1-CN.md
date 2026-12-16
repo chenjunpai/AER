@@ -24,7 +24,7 @@ This project was created out of the need to save hard drive storage space. AER-N
 | 09 – 10 | 检验错误行为，逐项复核冻结向量 |
 | 附录 A – D | 复现实测，评估读取代价，使用工具与查阅资料 |
 
-## 版本对比　技术演进
+## 版本对比
 
 ### 1.0 至 3.0 技术对比表
 
@@ -51,7 +51,7 @@ This project was created out of the need to save hard drive storage space. AER-N
 
 > `migrate` 复用负载并更新目录。要让旧数据使用新的预测器，须从源 NC 或核验通过的还原 NC 重新打包。精确模式始终按源字节顺序恢复，不使用气象场预测。
 
-## 版本对比　压缩效率
+## 版本压缩效率
 
 ### 1.0 至 3.0 压缩效率对比表
 
