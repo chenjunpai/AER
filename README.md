@@ -1,176 +1,5 @@
 # AER-NC 3.0.1 CN
 
-**Lossless Archival of Layered Scientific Arrays** · File Revision 3 · 2026-12-15
-
-Archive NetCDF files and retrieve data by variable with **Compact Mode**. Choose **Bytewise Mode** to restore every byte of the original file. The Chinese specification is authoritative. The opening of the specification compares the technology from versions 1.0 through 3.0 and reports ERA5 compression efficiency. See the [retest records](bench/comparison.csv) for per-file data.
-
-[Chinese Markdown Manual](docs/AER-NC-3.0-CN.md) · [English Markdown Manual](docs/AER-NC-3.0-EN.md) · [Reproducing Experiments](REPRODUCE.md) · [Citation and Publication](PUBLICATION.md)
-
-## Getting Started on Linux
-
-Python 3.10 or later, NumPy, and zstandard are required. Reading, exporting, or comparing NetCDF files requires the system NetCDF-C shared library. On Debian or Ubuntu, install build-essential and libnetcdf-dev. If the library is outside the library search path, set `AER_NETCDF_LIB` to the shared library path. Testing was performed on Linux x86-64. Other platforms have not been verified. Output paths must refer to new files, and the filesystem must support hard links.
-
-```sh
-python -m pip install -r requirements.txt
-python aer-nc.pyz verify vectors/joint.aer
-python tools/standalone.py vectors/joint.aer
-make
-make check
-python -m aer_nc info vectors/layers.aer
-python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
-```
-
-Running `make` in the source directory builds the C99 integer core. Running `python -m aer_nc` from that directory loads it automatically. The included pure Python wheel and zipapp can be used independently. Their default encoder is portable, and they can still decode all specified modes, albeit more slowly. To enable the native core for an installed tool or zipapp, run `export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"`. Load only shared libraries you compiled yourself or trust.
-
-## Getting Started on Windows
-
-The following PowerShell setup is a suggested starting point. The project has been tested on Linux x86-64; native Windows operation has not been verified. Run commands from the project root. Use a local filesystem that supports hard links, such as NTFS, and choose new output filenames.
-
-One option is to install Miniconda and create an environment with NetCDF-C and the Python dependencies. In a Conda-enabled PowerShell prompt, run
-
-```powershell
-conda create -n aer-nc -c conda-forge python=3.12 numpy zstandard libnetcdf pip
-conda activate aer-nc
-python -m pip install -r requirements.txt
-```
-
-Locate the NetCDF-C DLL in the active environment. If it is named `netcdf.dll`, set `AER_NETCDF_LIB` to its full path. If the listing shows a different name, substitute that name below. Keep the DLL's dependencies available in the activated environment.
-
-```powershell
-Get-ChildItem "$env:CONDA_PREFIX\Library\bin\*netcdf*.dll"
-$env:AER_NETCDF_LIB = (Resolve-Path "$env:CONDA_PREFIX\Library\bin\netcdf.dll").Path
-python -m aer_nc info vectors/layers.aer
-python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
-```
-
-For a first conversion, use the portable encoder. It does not require the project's native C core. NetCDF input and write-back still require NetCDF-C.
-
-```powershell
-$env:OPENBLAS_NUM_THREADS = "1"
-$env:OMP_NUM_THREADS = "1"
-python -m aer_nc pack source.nc data.aer --mode compact --engine portable
-python -m aer_nc verify data.aer --against source.nc
-python -m aer_nc unpack data.aer restored.nc
-python -m aer_nc pack source.nc original.aer --mode bytewise
-python -m aer_nc unpack original.aer identical.nc
-(Get-FileHash source.nc -Algorithm SHA256).Hash -eq (Get-FileHash identical.nc -Algorithm SHA256).Hash
-```
-
-### Optional Native Core
-
-If you have a trusted Windows build of the project's C99 core compatible with your Python process architecture and the project's ABI, point `AER3_TILE_LIB` to that DLL before running the tool. The Linux `make` instructions and `libaer.so` path do not build a Windows DLL. No Windows build procedure has been verified here. Replace the example path with the actual DLL path.
-
-```powershell
-$env:AER3_TILE_LIB = (Resolve-Path "C:\path\to\libaer.dll").Path
-python -m aer_nc pack source.nc native.aer --mode compact --engine fast
-python -m aer_nc verify native.aer --against source.nc
-```
-
-If no compatible DLL is available, leave `AER3_TILE_LIB` unset and use `--engine portable`. To remove the setting in the current PowerShell session, run `Remove-Item Env:AER3_TILE_LIB -ErrorAction SilentlyContinue`.
-
-### NetCDF Data Models
-
-No separate model download is needed. Compact Mode reads supported NetCDF data models through NetCDF-C. For enhanced-model files, use a NetCDF-C build with NetCDF-4 support. User-defined types require Bytewise Mode. The chosen data model and the encoder engine are independent settings.
-
-Setup references include [Conda on Windows](https://docs.conda.io/projects/conda/en/latest/user-guide/install/windows.html) and [Unidata's NetCDF-C Windows guide](https://docs.unidata.ucar.edu/netcdf-c/4.10.0/winbin.html).
-
-## Choosing a Restoration Target
-
-| Mode | Option | Input and Guarantee | Slicing Within Archive |
-|---|---|---|---|
-| Compact Mode (default) | `--mode compact` | Preserves supported NetCDF models, types, attributes, and unscaled stored values bit for bit | Supported |
-| Bytewise Mode | `--mode bytewise` | Restores any file byte for byte and verifies the source file SHA-256 | Unpack first |
-
-The `--mode` option and the Python `pack(..., mode=...)` interface also accept the Chinese names `体积模式` and `精确模式`. The following example assumes that source.nc is in the current directory.
-
-```sh
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-python -m aer_nc pack source.nc data.aer --mode compact --engine fast
-python -m aer_nc verify data.aer --against source.nc
-python -m aer_nc unpack data.aer restored.nc
-python -m aer_nc pack source.nc original.aer --mode bytewise
-python -m aer_nc unpack original.aer identical.nc
-cmp source.nc identical.nc
-```
-
-Compact Mode automatically writes back to a temporary NC file, rereads it, and checks every block, group, dimension reference, variable, and attribute. It preserves storage types and bit patterns, including positive and negative zero, NaN payloads, packed integers, NC_CHAR, and NC_STRING. The source file's physical layout, internal flags, filters, and byte order may change. Use Bytewise Mode for user-defined types, models beyond the supported capabilities, or workflows that require an identical source file digest. GRIB files can also be saved using Bytewise Mode.
-
-### Compact Mode Encoding Options
-
-`--engine` controls the search strategy, and `--refs` controls cross-block references. Both preserve the lossless requirement. Bytewise Mode uses only sequential raw blocks or Zstandard-compressed blocks.
-
-| Option | Behavior |
-|---|---|
-| `--engine auto` | Selects aer when the native library is available and portable otherwise |
-| `--engine aer` | Searches the full candidate set and selects by actual encoded length, greedily for each block |
-| `--engine fast` | Reduces the candidate set for large blocks and is recommended for routine conversions |
-| `--engine portable` | Uses only general-purpose transforms and Zstandard. Encoding does not require the project's C core |
-| `--refs auto` | Tries the preceding position along each identified time and level axis, using coordinate indices |
-| `--refs none` | Disables references, which benefits sparse queries and random single-point reads |
-| `--refs time / level / all` | Tries time only, level only, or all leading axes. Each block selects at most one parent block |
-| `--tile 128` | Default window side length. Supports 32, 64, 128, 256, and 512 |
-
-Full search enables wide neighborhoods for applicable windows of 16 × 16 and larger. Within that range, fast uses 8, 12, and, where applicable, 14. Automatic recognition includes time, valid_time, datetime, and t, as well as pressure_level, level, lev, plev, isobaricinhpa, height, depth, and altitude. These names affect candidate selection only. Axis order and coordinate values remain unchanged. See the reproduction guide for the experimental v2, lattice, and plain options.
-
-## Reading Data Directly from an Archive
-
-```sh
-python -m aer_nc info pressure.aer --json
-python -m aer_nc extract pressure.aer sample.npy --var t --slice 0:1,4:5,0:31,0:41
-```
-
-The extract command exports .npy using the storage type. It supports one unit-stride range per axis and preserves axes of length one. Read NC_STRING through the Python interface. The file position within a Reader instance is mutable. For concurrent use, open a separate instance per thread or use a lock.
-
-```python
-from aer_nc import Reader
-with Reader("pressure.aer") as r:
-    print(r.read("pressure_level"))
-    data = r.read("t", [slice(0,1), slice(4,5), slice(0,31), slice(0,41)])
-    print(data.shape, data.dtype)
-```
-
-After installing the plugin, xarray can be used for lazy selection of levels. The optional SciPy dependency supports writing the simple classic model. For enhanced-model output, install the corresponding NetCDF engine for xarray.
-
-```sh
-python -m pip install '.[xarray]' scipy
-export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"
-```
-
-```python
-import xarray as xr
-from aer_nc import to_aer
-with xr.open_dataset("pressure.aer", engine="aer") as ds:
-    part = ds.t.sel(pressure_level=500).isel(valid_time=0).load()
-    print(part.shape)
-small = xr.Dataset({"temperature": (("y", "x"), part.values)})
-to_aer(small, "plane.aer", format="NETCDF3_CLASSIC", engine="fast")
-```
-
-One group is opened at a time. The group argument can be supplied. xarray may interpret time, masks, and scaling. Use Reader to read raw values. to_aer writes through a temporary NetCDF file, and its bitwise guarantee starts from that file. Higher-level xarray type conversions, encoding options, and omitted unused dimensions cannot be recovered automatically. Use pack to archive an existing NC file.
-
-## Migrating from Older Tools
-
-Version 3.0.1 retains binary revision 3. Existing files can be opened directly. Old mode names remain accepted as input aliases and emit migration warnings. Use `compact` and `bytewise` in new scripts, including when comparing `Reader.mode` or parsing the `profile` field from `info --json`. For the fixed on-disk values, use `Reader.doc["profile"]` or `info --wire-json` to read the original directory field described in Section 2.1 of the specification. Use the latter for directory structure validation.
-
-The synthetic vectors are now named `vectors/compact.aer` and `vectors/bytewise.aer`. Their binary contents are unchanged. The independent reader `tools/standalone.py` can be used with trusted samples.
-
-## Migration and Verification
-
-```sh
-python -m aer_nc migrate vectors/legacy1.aer upgraded.aer
-python -m aer_nc verify upgraded.aer --against vectors/source.nc
-```
-
-Revisions 1 and 2 and the related AXLAB array archives can be read. migrate verifies the archive first, then reuses the original payload, rewrites the directory and file header, and verifies again. To benefit from the new predictors, re-encode from the source NC file. AXREPL joint packages and GRIB-specific experimental bitstreams require their respective older tools for extraction.
-
-Each write creates a temporary file on the same filesystem. Allow enough space for write-back and archiving. The decompressed directory limit is 64 MiB, with 75 bytes per record. Split inputs that exceed the limit. The sequential read cache holds at most 256 referenceable blocks. High-rank Float64 arrays with 512 × 512 tiles may require approximately 512 MiB of cache, in addition to output, directory, fitting matrices, and library overhead. The tools do not provide network range reads, concurrent writes, or in-place appends.
-
-Checksums cannot authenticate the source. Do not directly decode unknown files in production services without resource limits. standalone and replay are intended for trusted samples. Use the main tool for full structural checks.
-
----
-
-# AER-NC 3.0.1 EN
-
 **分层科学数组无损归档** · 文件修订号 3 · 2026-12-15
 
 归档 NetCDF 并按变量取数可选**体积模式**。需要恢复原文件的每个字节可选**精确模式**。中文规范为准。规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
@@ -337,3 +166,174 @@ python -m aer_nc verify upgraded.aer --against vectors/source.nc
 每次写入会在同一文件系统内创建临时文件。请预留回写和归档所需空间。目录解压上限 64 MiB，每记录 75 字节，超过限制应拆分输入。顺序读缓存至多 256 个可引用块，512 方格的 Float64 高秩数组可能需要约 512 MiB 缓存，另计输出、目录、拟合矩阵和库开销。工具没有网络范围读取、并发写入或原地追加接口。
 
 校验和不能鉴别来源。不要在不设资源上限的生产服务中直接解码未知文件。standalone 和 replay 用于受信样本，完整的结构检查使用主工具。
+
+---
+
+# AER-NC 3.0.1 EN
+
+**Lossless Archival of Layered Scientific Arrays** · File Revision 3 · 2026-12-15
+
+Archive NetCDF files and retrieve data by variable with **Compact Mode**. Choose **Bytewise Mode** to restore every byte of the original file. The Chinese specification is authoritative. The opening of the specification compares the technology from versions 1.0 through 3.0 and reports ERA5 compression efficiency. See the [retest records](bench/comparison.csv) for per-file data.
+
+[Chinese Markdown Manual](docs/AER-NC-3.0-CN.md) · [English Markdown Manual](docs/AER-NC-3.0-EN.md) · [Reproducing Experiments](REPRODUCE.md) · [Citation and Publication](PUBLICATION.md)
+
+## Getting Started on Linux
+
+Python 3.10 or later, NumPy, and zstandard are required. Reading, exporting, or comparing NetCDF files requires the system NetCDF-C shared library. On Debian or Ubuntu, install build-essential and libnetcdf-dev. If the library is outside the library search path, set `AER_NETCDF_LIB` to the shared library path. Testing was performed on Linux x86-64. Other platforms have not been verified. Output paths must refer to new files, and the filesystem must support hard links.
+
+```sh
+python -m pip install -r requirements.txt
+python aer-nc.pyz verify vectors/joint.aer
+python tools/standalone.py vectors/joint.aer
+make
+make check
+python -m aer_nc info vectors/layers.aer
+python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
+```
+
+Running `make` in the source directory builds the C99 integer core. Running `python -m aer_nc` from that directory loads it automatically. The included pure Python wheel and zipapp can be used independently. Their default encoder is portable, and they can still decode all specified modes, albeit more slowly. To enable the native core for an installed tool or zipapp, run `export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"`. Load only shared libraries you compiled yourself or trust.
+
+## Getting Started on Windows
+
+The following PowerShell setup is a suggested starting point. The project has been tested on Linux x86-64; native Windows operation has not been verified. Run commands from the project root. Use a local filesystem that supports hard links, such as NTFS, and choose new output filenames.
+
+One option is to install Miniconda and create an environment with NetCDF-C and the Python dependencies. In a Conda-enabled PowerShell prompt, run
+
+```powershell
+conda create -n aer-nc -c conda-forge python=3.12 numpy zstandard libnetcdf pip
+conda activate aer-nc
+python -m pip install -r requirements.txt
+```
+
+Locate the NetCDF-C DLL in the active environment. If it is named `netcdf.dll`, set `AER_NETCDF_LIB` to its full path. If the listing shows a different name, substitute that name below. Keep the DLL's dependencies available in the activated environment.
+
+```powershell
+Get-ChildItem "$env:CONDA_PREFIX\Library\bin\*netcdf*.dll"
+$env:AER_NETCDF_LIB = (Resolve-Path "$env:CONDA_PREFIX\Library\bin\netcdf.dll").Path
+python -m aer_nc info vectors/layers.aer
+python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
+```
+
+For a first conversion, use the portable encoder. It does not require the project's native C core. NetCDF input and write-back still require NetCDF-C.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = "1"
+python -m aer_nc pack source.nc data.aer --mode compact --engine portable
+python -m aer_nc verify data.aer --against source.nc
+python -m aer_nc unpack data.aer restored.nc
+python -m aer_nc pack source.nc original.aer --mode bytewise
+python -m aer_nc unpack original.aer identical.nc
+(Get-FileHash source.nc -Algorithm SHA256).Hash -eq (Get-FileHash identical.nc -Algorithm SHA256).Hash
+```
+
+### Optional Native Core
+
+If you have a trusted Windows build of the project's C99 core compatible with your Python process architecture and the project's ABI, point `AER3_TILE_LIB` to that DLL before running the tool. The Linux `make` instructions and `libaer.so` path do not build a Windows DLL. No Windows build procedure has been verified here. Replace the example path with the actual DLL path.
+
+```powershell
+$env:AER3_TILE_LIB = (Resolve-Path "C:\path\to\libaer.dll").Path
+python -m aer_nc pack source.nc native.aer --mode compact --engine fast
+python -m aer_nc verify native.aer --against source.nc
+```
+
+If no compatible DLL is available, leave `AER3_TILE_LIB` unset and use `--engine portable`. To remove the setting in the current PowerShell session, run `Remove-Item Env:AER3_TILE_LIB -ErrorAction SilentlyContinue`.
+
+### NetCDF Data Models
+
+No separate model download is needed. Compact Mode reads supported NetCDF data models through NetCDF-C. For enhanced-model files, use a NetCDF-C build with NetCDF-4 support. User-defined types require Bytewise Mode. The chosen data model and the encoder engine are independent settings.
+
+Setup references include [Conda on Windows](https://docs.conda.io/projects/conda/en/latest/user-guide/install/windows.html) and [Unidata's NetCDF-C Windows guide](https://docs.unidata.ucar.edu/netcdf-c/4.10.0/winbin.html).
+
+## Choosing a Restoration Target
+
+| Mode | Option | Input and Guarantee | Slicing Within Archive |
+|---|---|---|---|
+| Compact Mode (default) | `--mode compact` | Preserves supported NetCDF models, types, attributes, and unscaled stored values bit for bit | Supported |
+| Bytewise Mode | `--mode bytewise` | Restores any file byte for byte and verifies the source file SHA-256 | Unpack first |
+
+The `--mode` option and the Python `pack(..., mode=...)` interface also accept the Chinese names `体积模式` and `精确模式`. The following example assumes that source.nc is in the current directory.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m aer_nc pack source.nc data.aer --mode compact --engine fast
+python -m aer_nc verify data.aer --against source.nc
+python -m aer_nc unpack data.aer restored.nc
+python -m aer_nc pack source.nc original.aer --mode bytewise
+python -m aer_nc unpack original.aer identical.nc
+cmp source.nc identical.nc
+```
+
+Compact Mode automatically writes back to a temporary NC file, rereads it, and checks every block, group, dimension reference, variable, and attribute. It preserves storage types and bit patterns, including positive and negative zero, NaN payloads, packed integers, NC_CHAR, and NC_STRING. The source file's physical layout, internal flags, filters, and byte order may change. Use Bytewise Mode for user-defined types, models beyond the supported capabilities, or workflows that require an identical source file digest. GRIB files can also be saved using Bytewise Mode.
+
+### Compact Mode Encoding Options
+
+`--engine` controls the search strategy, and `--refs` controls cross-block references. Both preserve the lossless requirement. Bytewise Mode uses only sequential raw blocks or Zstandard-compressed blocks.
+
+| Option | Behavior |
+|---|---|
+| `--engine auto` | Selects aer when the native library is available and portable otherwise |
+| `--engine aer` | Searches the full candidate set and selects by actual encoded length, greedily for each block |
+| `--engine fast` | Reduces the candidate set for large blocks and is recommended for routine conversions |
+| `--engine portable` | Uses only general-purpose transforms and Zstandard. Encoding does not require the project's C core |
+| `--refs auto` | Tries the preceding position along each identified time and level axis, using coordinate indices |
+| `--refs none` | Disables references, which benefits sparse queries and random single-point reads |
+| `--refs time / level / all` | Tries time only, level only, or all leading axes. Each block selects at most one parent block |
+| `--tile 128` | Default window side length. Supports 32, 64, 128, 256, and 512 |
+
+Full search enables wide neighborhoods for applicable windows of 16 × 16 and larger. Within that range, fast uses 8, 12, and, where applicable, 14. Automatic recognition includes time, valid_time, datetime, and t, as well as pressure_level, level, lev, plev, isobaricinhpa, height, depth, and altitude. These names affect candidate selection only. Axis order and coordinate values remain unchanged. See the reproduction guide for the experimental v2, lattice, and plain options.
+
+## Reading Data Directly from an Archive
+
+```sh
+python -m aer_nc info pressure.aer --json
+python -m aer_nc extract pressure.aer sample.npy --var t --slice 0:1,4:5,0:31,0:41
+```
+
+The extract command exports .npy using the storage type. It supports one unit-stride range per axis and preserves axes of length one. Read NC_STRING through the Python interface. The file position within a Reader instance is mutable. For concurrent use, open a separate instance per thread or use a lock.
+
+```python
+from aer_nc import Reader
+with Reader("pressure.aer") as r:
+    print(r.read("pressure_level"))
+    data = r.read("t", [slice(0,1), slice(4,5), slice(0,31), slice(0,41)])
+    print(data.shape, data.dtype)
+```
+
+After installing the plugin, xarray can be used for lazy selection of levels. The optional SciPy dependency supports writing the simple classic model. For enhanced-model output, install the corresponding NetCDF engine for xarray.
+
+```sh
+python -m pip install '.[xarray]' scipy
+export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"
+```
+
+```python
+import xarray as xr
+from aer_nc import to_aer
+with xr.open_dataset("pressure.aer", engine="aer") as ds:
+    part = ds.t.sel(pressure_level=500).isel(valid_time=0).load()
+    print(part.shape)
+small = xr.Dataset({"temperature": (("y", "x"), part.values)})
+to_aer(small, "plane.aer", format="NETCDF3_CLASSIC", engine="fast")
+```
+
+One group is opened at a time. The group argument can be supplied. xarray may interpret time, masks, and scaling. Use Reader to read raw values. to_aer writes through a temporary NetCDF file, and its bitwise guarantee starts from that file. Higher-level xarray type conversions, encoding options, and omitted unused dimensions cannot be recovered automatically. Use pack to archive an existing NC file.
+
+## Migrating from Older Tools
+
+Version 3.0.1 retains binary revision 3. Existing files can be opened directly. Old mode names remain accepted as input aliases and emit migration warnings. Use `compact` and `bytewise` in new scripts, including when comparing `Reader.mode` or parsing the `profile` field from `info --json`. For the fixed on-disk values, use `Reader.doc["profile"]` or `info --wire-json` to read the original directory field described in Section 2.1 of the specification. Use the latter for directory structure validation.
+
+The synthetic vectors are now named `vectors/compact.aer` and `vectors/bytewise.aer`. Their binary contents are unchanged. The independent reader `tools/standalone.py` can be used with trusted samples.
+
+## Migration and Verification
+
+```sh
+python -m aer_nc migrate vectors/legacy1.aer upgraded.aer
+python -m aer_nc verify upgraded.aer --against vectors/source.nc
+```
+
+Revisions 1 and 2 and the related AXLAB array archives can be read. migrate verifies the archive first, then reuses the original payload, rewrites the directory and file header, and verifies again. To benefit from the new predictors, re-encode from the source NC file. AXREPL joint packages and GRIB-specific experimental bitstreams require their respective older tools for extraction.
+
+Each write creates a temporary file on the same filesystem. Allow enough space for write-back and archiving. The decompressed directory limit is 64 MiB, with 75 bytes per record. Split inputs that exceed the limit. The sequential read cache holds at most 256 referenceable blocks. High-rank Float64 arrays with 512 × 512 tiles may require approximately 512 MiB of cache, in addition to output, directory, fitting matrices, and library overhead. The tools do not provide network range reads, concurrent writes, or in-place appends.
+
+Checksums cannot authenticate the source. Do not directly decode unknown files in production services without resource limits. standalone and replay are intended for trusted samples. Use the main tool for full structural checks.
