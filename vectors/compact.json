@@ -1,0 +1,269 @@
+{
+  "profile": "science",
+  "source_size": 25356,
+  "source_sha256": "01ac5cde1259e72eb0b86ae412d03821132e80f9b6c07014600e4db866b7eb83",
+  "tile": 32,
+  "records": [
+    [
+      64,
+      17,
+      16,
+      "R",
+      "baed642339816affb3fe8719792d0e4ce82f12db72b7373d244eaa65445800fe",
+      "30daa1e8e6ffdb0225627923ede06d81a4436f08c5da4f45ac813b06bd8adc98",
+      0
+    ],
+    [
+      81,
+      91,
+      128,
+      "Z",
+      "cb1fe4b3cca45c404f893d2ca8bae70739469191eb3ae35adb59e2436e9e48ee",
+      "3ab91631adfe33349ebf2ba2ed97faafa667449a7ad6c9dfba045f379433f51a",
+      0
+    ],
+    [
+      172,
+      62,
+      128,
+      "S",
+      "18a44e53f2d031ca1def23a2d45006a54ff033ae78e5dd798d3cc4cbd972a5d3",
+      "219e66a2956f3a13f75bd98010240a1a41c79923dd168263372a7caf04932a98",
+      0
+    ],
+    [
+      234,
+      133,
+      4096,
+      "I",
+      "53b8c3aec791b8e578ed9d8ecb9786ca4c922abfecefa512a5d4f96908db2de2",
+      "b9fe45d202db11a392bc4266e2203ced9820cd14352dace0b3319fdd1f9f0634",
+      0
+    ],
+    [
+      367,
+      65,
+      4096,
+      "A",
+      "95ebf5ce0d2aa632bff270f1bbb7aa25312b915ee6256f58ae35d476590833c0",
+      "cb410f9812dad435938ec22212822d390ab76c930af054bb9573239cdf9e948c",
+      0
+    ],
+    [
+      432,
+      16,
+      4096,
+      "T",
+      "f2668be9ade37297471ab34603e541b1efeecdd9436adc078c99fd3beb438a41",
+      "cbc0a4b868b728aa3b49777b8c20d177c8624fe32f448f2a651ae5b4d8d4b3b9",
+      1
+    ],
+    [
+      448,
+      44,
+      4096,
+      "P",
+      "95ebf5ce0d2aa632bff270f1bbb7aa25312b915ee6256f58ae35d476590833c0",
+      "06c1a68e8faaa1efe4972d419959c4728567864f53d06355f2bfe4fd33d457e2",
+      0
+    ],
+    [
+      492,
+      35,
+      4096,
+      "D",
+      "ee57dfe399fb56777e5bfe5f3526a69be49858c05cae490c3fab7f13dc1ad750",
+      "6d113794bf3ef449c42ecb71d6b8e1cdecd2932d3a10263c298a67a7b67d930a",
+      1
+    ],
+    [
+      527,
+      109,
+      4096,
+      "M",
+      "39610ad89ab0d1b4e9da151bd6ccf60920259d567b103df09e97655cba4061cc",
+      "61b87bd6dd1ddb0900e4344a5e421ee288a88428e36439fe85d866c7a16728d4",
+      0
+    ]
+  ],
+  "schema": {
+    "format": 1,
+    "groups": [
+      {
+        "parent": null,
+        "name": "",
+        "dims": [
+          [
+            "time",
+            4,
+            false
+          ],
+          [
+            "lat",
+            32,
+            false
+          ],
+          [
+            "lon",
+            32,
+            false
+          ]
+        ],
+        "attrs": [
+          [
+            "title",
+            2,
+            18,
+            "QUVSIHN5bnRoZXRpYyB0ZXN0"
+          ]
+        ]
+      }
+    ],
+    "vars": [
+      {
+        "g": 0,
+        "name": "time",
+        "type": 4,
+        "shape": [
+          4
+        ],
+        "dims": [
+          [
+            0,
+            0
+          ]
+        ],
+        "attrs": [
+          [
+            "units",
+            2,
+            22,
+            "aG91cnMgc2luY2UgMjAwMC0wMS0wMQ=="
+          ],
+          [
+            "calendar",
+            2,
+            8,
+            "c3RhbmRhcmQ="
+          ]
+        ]
+      },
+      {
+        "g": 0,
+        "name": "lat",
+        "type": 5,
+        "shape": [
+          32
+        ],
+        "dims": [
+          [
+            0,
+            1
+          ]
+        ],
+        "attrs": [
+          [
+            "units",
+            2,
+            13,
+            "ZGVncmVlc19ub3J0aA=="
+          ]
+        ]
+      },
+      {
+        "g": 0,
+        "name": "lon",
+        "type": 5,
+        "shape": [
+          32
+        ],
+        "dims": [
+          [
+            0,
+            2
+          ]
+        ],
+        "attrs": [
+          [
+            "units",
+            2,
+            12,
+            "ZGVncmVlc19lYXN0"
+          ]
+        ]
+      },
+      {
+        "g": 0,
+        "name": "flag",
+        "type": 4,
+        "shape": [
+          32,
+          32
+        ],
+        "dims": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "attrs": []
+      },
+      {
+        "g": 0,
+        "name": "t",
+        "type": 5,
+        "shape": [
+          4,
+          32,
+          32
+        ],
+        "dims": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "attrs": [
+          [
+            "units",
+            2,
+            1,
+            "Sw=="
+          ]
+        ]
+      },
+      {
+        "g": 0,
+        "name": "masked",
+        "type": 5,
+        "shape": [
+          32,
+          32
+        ],
+        "dims": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "attrs": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AER-NC wire 3 metadata",
+  "$defs": {
+    "attr": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/\\u0000]+$"
+        },
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "string",
+          "contentEncoding": "base64"
+        }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "science",
+          "description": "compact"
+        },
+        "source_size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "tile": {
+          "enum": [
+            32,
+            64,
+            128,
+            256,
+            512
+          ]
+        },
+        "schema": {
+          "type": "object",
+          "properties": {
+            "format": {
+              "enum": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "parent": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9223372036854775807
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "dims": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^/\\u0000]+$"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  },
+                  "attrs": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/attr"
+                    }
+                  }
+                },
+                "required": [
+                  "parent",
+                  "name",
+                  "dims",
+                  "attrs"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "vars": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "g": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9223372036854775807
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^/\\u0000]+$"
+                  },
+                  "type": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12
+                  },
+                  "dims": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9223372036854775807
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9223372036854775807
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "shape": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    "maxItems": 32
+                  },
+                  "attrs": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/attr"
+                    }
+                  }
+                },
+                "required": [
+                  "g",
+                  "name",
+                  "type",
+                  "dims",
+                  "shape",
+                  "attrs"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "format",
+            "groups",
+            "vars"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "profile",
+        "source_size",
+        "source_sha256",
+        "tile",
+        "schema"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "exact",
+          "description": "bytewise"
+        },
+        "source_size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "tile": {
+          "enum": [
+            32,
+            64,
+            128,
+            256,
+            512
+          ]
+        }
+      },
+      "required": [
+        "profile",
+        "source_size",
+        "source_sha256",
+        "tile"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

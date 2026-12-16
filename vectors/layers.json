@@ -1,0 +1,126 @@
+{
+  "profile": "science",
+  "source_size": 24716,
+  "source_sha256": "d36a5c0a1f55914c7cf0db90ec3b16e7b87bdbdeeec868c6e76a114a2954e9e7",
+  "tile": 128,
+  "schema": {
+    "format": 1,
+    "groups": [
+      {
+        "parent": null,
+        "name": "",
+        "dims": [
+          [
+            "time",
+            3,
+            false
+          ],
+          [
+            "pressure_level",
+            2,
+            false
+          ],
+          [
+            "y",
+            32,
+            false
+          ],
+          [
+            "x",
+            32,
+            false
+          ]
+        ],
+        "attrs": []
+      }
+    ],
+    "vars": [
+      {
+        "g": 0,
+        "name": "t",
+        "type": 5,
+        "dims": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            3
+          ]
+        ],
+        "shape": [
+          3,
+          2,
+          32,
+          32
+        ],
+        "attrs": []
+      }
+    ]
+  },
+  "records": [
+    [
+      64,
+      1386,
+      4096,
+      "A",
+      "131f7b48e6c33932d2c2cf93ab993e17652c17888e7bff8954cc0fdbf596244d",
+      "0d6b44c963ed9502d066d55b15eeb96f32e2e5a8802433d6e30ee24ca3dd8ee2",
+      0
+    ],
+    [
+      1450,
+      16,
+      4096,
+      "T",
+      "504f3e6927901cbb4a70f4b86fb171398273173ea92b58fad1ccd5f6f00e55ad",
+      "3528bbf3472a8b21e5548aa0530c226bdb2b7f76f41231a3fda4d5bf59b6a240",
+      1
+    ],
+    [
+      1466,
+      956,
+      4096,
+      "T",
+      "0c7273ec8574223467f3da542a45f01385767605cb61aa469438fd633bff104d",
+      "ae2c250bc37302dbd9069a0a150bfe8c24ab842d72c1f49f17d1c550e6c815f8",
+      2
+    ],
+    [
+      2422,
+      16,
+      4096,
+      "T",
+      "3b052151b601217e38a41dab9f04f89f10285ae1b9fb3bde8cff13343ce6f07a",
+      "35ad1ffcfc1b2413c6a268524f1d67effbeceb31fdd12a6a36ae2005fcf17305",
+      1
+    ],
+    [
+      2438,
+      956,
+      4096,
+      "T",
+      "9f6531a3c184bbe45dbc96fda6fddd10242e74c398b206e1951afe18b5bdc602",
+      "fd92bccd6c7c3c48eddb7bd7e1f453b1063948c37cd0d2bd0982ee401c4ac5fe",
+      2
+    ],
+    [
+      3394,
+      16,
+      4096,
+      "T",
+      "97666388cfc996987c592511930ed3507a2f9364e9a25b7f191b523e66d818ef",
+      "aad748ef5e1bb04a7f9ca84ecb4558f58811b668fdd8843d39fd31f3c9f898f8",
+      1
+    ]
+  ]
+}

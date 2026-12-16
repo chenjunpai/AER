@@ -1,0 +1,89 @@
+{
+  "input_sha256": "0510875aa875548b4674c94066886a06599a38026f19ccd2edfc939e28b6050a",
+  "archive_sha256": "6a7e729ea4476373d604b288a8d5c69476df6d3fcf20eab6ea155b18f6330d0b",
+  "bytes": 26801640,
+  "canonical_sha256": "2d5c0f5a3e2fbd8d142d6b6aa6ba307b419c0cfe37309d23a0b7b2514e534486",
+  "canonical_stream_seconds": 7.911,
+  "random_windows": 1920,
+  "random_read_seconds": 22.664,
+  "xarray_500hPa_planes": 240,
+  "fields": {
+    "z": {
+      "payload": 3338066,
+      "refs": {
+        "independent": 44,
+        "level": 21,
+        "time": 319
+      },
+      "modes": {
+        "12": 166,
+        "14": 184,
+        "11": 9,
+        "13": 25
+      }
+    },
+    "q": {
+      "payload": 7496686,
+      "refs": {
+        "independent": 48,
+        "level": 60,
+        "time": 276
+      },
+      "modes": {
+        "11": 64,
+        "9": 42,
+        "10": 38,
+        "12": 2,
+        "13": 236,
+        "14": 2
+      }
+    },
+    "t": {
+      "payload": 4837853,
+      "refs": {
+        "independent": 136,
+        "level": 3,
+        "time": 245
+      },
+      "modes": {
+        "12": 246,
+        "14": 138
+      }
+    },
+    "u": {
+      "payload": 5426258,
+      "refs": {
+        "independent": 118,
+        "level": 3,
+        "time": 263
+      },
+      "modes": {
+        "12": 225,
+        "14": 159
+      }
+    },
+    "v": {
+      "payload": 5566691,
+      "refs": {
+        "independent": 114,
+        "level": 2,
+        "time": 268
+      },
+      "modes": {
+        "12": 246,
+        "14": 138
+      }
+    }
+  },
+  "depth_histogram": {
+    "0": 460,
+    "1": 224,
+    "2": 214,
+    "3": 214,
+    "4": 209,
+    "5": 205,
+    "6": 202,
+    "7": 192
+  },
+  "mean_reads": 3.974479166666667
+}

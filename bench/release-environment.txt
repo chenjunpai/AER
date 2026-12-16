@@ -1,0 +1,13 @@
+AER-NC 3.0.1 | 2026-12-15 | comparison.csv and tests.log
+Linux x86-64, CPython 3.12.16
+GCC 14.2.0, -std=c99 -Wall -Wextra -O3 -fPIC -shared
+NetCDF-C 4.9.3, NumPy 2.3.5, zstandard 0.25.0
+xarray 2026.12.0, pandas 2.2.3, cftime 1.6.6.1, scipy 1.17.0
+OPENBLAS_NUM_THREADS=1
+OMP_NUM_THREADS=1
+1.1 = 1.1.0 source build
+2.0 = 3.0.1 v2 reconstruction
+3.0 = 3.0.1 source build
+compact = 128 x 128, full search, default reference policy
+bytewise = sequential blocks up to 4 MiB
+Documentation | Markdown 3.11.4, WeasyPrint 70.0

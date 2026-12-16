@@ -1,0 +1,21 @@
+[build-system]
+requires=["setuptools>=68","wheel"]
+build-backend="setuptools.build_meta"
+
+[project]
+name="aer-nc"
+version="3.0.1"
+description="AER-NC lossless scientific arrays and bytewise file archives"
+readme="README.md"
+requires-python=">=3.10"
+dependencies=["numpy>=1.24","zstandard>=0.21"]
+[project.optional-dependencies]
+xarray=["xarray>=2025.1","cftime>=1.6"]
+[project.scripts]
+aer-nc="aer_nc.core:cli"
+[project.entry-points."xarray.backends"]
+aer="aer_nc.backend:AERBackend"
+[tool.setuptools]
+packages=["aer_nc"]
+[tool.setuptools.package-data]
+aer_nc=["aer.c","aer.h"]

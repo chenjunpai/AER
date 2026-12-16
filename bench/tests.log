@@ -1,0 +1,43 @@
+python3 -m aer_nc.codec
+Legacy vector, 256 round trips and truncation tests passed
+python3 -m unittest discover -s tests -v
+test_default (test_archive_modes.ArchiveModes.test_default) ... ok
+test_input_aliases (test_archive_modes.ArchiveModes.test_input_aliases) ... ok
+test_names_and_header (test_archive_modes.ArchiveModes.test_names_and_header) ... ok
+test_profile_header_mismatch (test_archive_modes.ArchiveModes.test_profile_header_mismatch) ... ok
+test_unknown_mode (test_archive_modes.ArchiveModes.test_unknown_mode) ... ok
+test_wire_is_strict (test_archive_modes.ArchiveModes.test_wire_is_strict) ... ok
+test_cross (test_reference.Decode.test_cross) ... ok
+test_bytewise (test_release.Release.test_bytewise) ... ok
+test_cdf2 (test_release.Release.test_cdf2) ... ok
+test_cdf5 (test_release.Release.test_cdf5) ... ok
+test_classic (test_release.Release.test_classic) ... ok
+test_enhanced (test_release.Release.test_enhanced) ... ok
+test_floats (test_release.Release.test_floats) ... ok
+test_nan_bitmap (test_release.Release.test_nan_bitmap) ... ok
+test_netcdf4_classic (test_release.Release.test_netcdf4_classic) ... ok
+test_protect (test_release.Release.test_protect) ... ok
+test_bridge (test_v3.RevisionThree.test_bridge) ... ok
+test_depth_cap (test_v3.RevisionThree.test_depth_cap) ... ok
+test_distances (test_v3.RevisionThree.test_distances) ... ok
+test_empty (test_v3.RevisionThree.test_empty) ... ok
+test_float_limits (test_v3.RevisionThree.test_float_limits) ... ok
+test_illegal_parent (test_v3.RevisionThree.test_illegal_parent) ... ok
+test_independent (test_v3.RevisionThree.test_independent) ... ok
+test_layers (test_v3.RevisionThree.test_layers) ... ok
+test_legacy (test_v3.RevisionThree.test_legacy) ... ok
+test_model_constraints (test_v3.RevisionThree.test_model_constraints) ... ok
+test_no_ref (test_v3.RevisionThree.test_no_ref) ... ok
+test_reject_streams (test_v3.RevisionThree.test_reject_streams) ... ok
+test_fast_and_random (test_wire.Wire.test_fast_and_random) ... ok
+test_fast_cross (test_wire.Wire.test_fast_cross) ... ok
+test_known_files (test_wire.Wire.test_known_files) ... ok
+test_modes (test_wire.Wire.test_modes) ... ok
+test_multi_tile_access (test_wire.Wire.test_multi_tile_access) ... ok
+test_reject (test_wire.Wire.test_reject) ... ok
+test_xarray (test_wire.Wire.test_xarray) ... ok
+
+----------------------------------------------------------------------
+Ran 35 tests in 3.084s
+
+OK

@@ -1,0 +1,3 @@
+Optimized encoder repeat | wall clock seconds | bytes | comparison with first run
+aer   auto  217.008  26801640  cmp identical
+fast  auto   76.511  26826351  cmp identical
