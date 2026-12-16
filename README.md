@@ -1,12 +1,14 @@
 # AER-NC 3.0.1 CN
 
-# Written by Junpai Chen
+[Markdown 手册中文版](docs/AER-NC-3.0.1-CN.md) · [Markdown 手册英文版](docs/AER-NC-3.0.1-EN.md) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
 
 **分层科学数组无损归档** · 文件修订号 3 · 2026-12-15
 
-归档 NetCDF 并按变量取数可选**体积模式**。需要恢复原文件的每个字节可选**精确模式**。中文规范为准。规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
+作者：陈钧湃
 
-[Markdown 手册中文版](docs/AER-NC-3.0.1-CN.md) · [Markdown 手册英文版](docs/AER-NC-3.0.1-EN.md) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
+该项目用于压缩 NetCDF 文件以便于节省在硬盘购买上的开销。
+
+归档 NetCDF 并按变量取数可选**体积模式**，需要恢复原文件的每个字节可选**精确模式**。以中文规范为准，规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
 
 ## 在 Linux 上开始
 
@@ -175,9 +177,13 @@ python -m aer_nc verify upgraded.aer --against vectors/source.nc
 
 **Lossless Archival of Layered Scientific Arrays** · File Revision 3 · 2026-12-15
 
-Archive NetCDF files and retrieve data by variable with **Compact Mode**. Choose **Bytewise Mode** to restore every byte of the original file. The Chinese specification is authoritative. The opening of the specification compares the technology from versions 1.0 through 3.0 and reports ERA5 compression efficiency. See the [retest records](bench/comparison.csv) for per-file data.
-
 [Chinese Markdown Manual](docs/AER-NC-3.0.1-CN.md) · [English Markdown Manual](docs/AER-NC-3.0.1-EN.md) · [Reproducing Experiments](REPRODUCE.md) · [Citation and Publication](PUBLICATION.md)
+
+Written by Junpai Chen
+
+This project is used to compress NetCDF files in order to reduce the cost of purchasing hard drives.
+
+Archive NetCDF files and retrieve data by variable with **Compact Mode**. Choose **Bytewise Mode** to restore every byte of the original file. The Chinese specification is authoritative. The opening of the specification compares the technology from versions 1.0 through 3.0 and reports ERA5 compression efficiency. See the [retest records](bench/comparison.csv) for per-file data.
 
 ## Getting Started on Linux
 
