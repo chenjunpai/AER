@@ -4,7 +4,7 @@
 
 归档 NetCDF 并按变量取数可选**体积模式**。需要恢复原文件的每个字节可选**精确模式**。中文规范为准。规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
 
-[规范 PDF](docs/AER-NC-3.0.pdf) · [Markdown 正文](docs/AER-NC-3.0.md) · [HTML](docs/AER-NC-3.0.html) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
+[Markdown 正文](docs/AER-NC-3.0.md) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
 
 ## 在 Linux 上开始
 
