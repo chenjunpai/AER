@@ -26,7 +26,7 @@ This project was created out of the need to save hard drive storage space. AER-N
 
 ## 版本对比
 
-### 1.0 至 3.0 技术对比表
+### 1.0 至 3.0 对比表
 
 各版都提供两种还原目标。主要变化集中在体积模式的预测方法和目录结构。下表的解码块数包含目标块本身。版本对比为资料性说明。
 
@@ -41,7 +41,7 @@ This project was created out of the need to save hard drive storage space. AER-N
 | 最多解码 | 6 块 | 6 块 | 6 块 | 8 块 |
 | 读取兼容性 | 修订 1 | 修订 1 | 修订 1、2 | 修订 1、2、3 |
 
-### 如何选择升级方式
+### 更新记录
 
 **1.0 到 1.1**　两版共用修订 1。1.1 补齐公开解码规则、合成向量和 xarray 接口。已有归档可以直接读取。
 
