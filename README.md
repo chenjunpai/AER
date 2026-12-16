@@ -2,7 +2,7 @@
 
 **分层科学数组无损归档** · 文件修订号 3 · 2026-12-15
 
-归档 NetCDF 并按变量取数可选**体积模式**。需要恢复原文件的每个字节可选**精确模型**。中文规范为准。规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
+归档 NetCDF 并按变量取数可选**体积模式**。需要恢复原文件的每个字节可选**精确模式**。中文规范为准。规范开头列出 1.0 至 3.0 的技术对比及 ERA5 压缩效率，逐文件数据见 [复测记录](bench/comparison.csv)。
 
 [规范 PDF](docs/AER-NC-3.0.pdf) · [Markdown 正文](docs/AER-NC-3.0.md) · [HTML](docs/AER-NC-3.0.html) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
 
@@ -27,9 +27,9 @@ python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
 | 模式 | 参数 | 输入与保证 | 归档内切片 |
 |---|---|---|---|
 | 体积模式（默认） | `--mode compact` | 支持的 NetCDF 模型、类型、属性和未缩放存储值逐位保留 | 支持 |
-| 精确模型 | `--mode bytewise` | 任意文件，按字节恢复并验证源文件 SHA-256 | 先解包 |
+| 精确模式 | `--mode bytewise` | 任意文件，按字节恢复并验证源文件 SHA-256 | 先解包 |
 
-`--mode` 及 Python 的 `pack(..., mode=...)` 也接受中文名 `体积模式` 和 `精确模型`。下例假定当前目录有 source.nc。
+`--mode` 及 Python 的 `pack(..., mode=...)` 也接受中文名 `体积模式` 和 `精确模式`。下例假定当前目录有 source.nc。
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
@@ -41,11 +41,11 @@ python -m aer_nc unpack original.aer identical.nc
 cmp source.nc identical.nc
 ```
 
-体积模式会自动回写到临时 NC，重新读取并核对每块、组、维度引用、变量和属性。保留存储类型和位模式，包括正负零、NaN 载荷、打包整数、NC_CHAR 和 NC_STRING。源文件物理布局、内部标记、过滤器和字节序可变。用户定义类型、超出能力的模型或要求源文件摘要相同的工作流请使用精确模型。GRIB 文件也可用精确模型保存。
+体积模式会自动回写到临时 NC，重新读取并核对每块、组、维度引用、变量和属性。保留存储类型和位模式，包括正负零、NaN 载荷、打包整数、NC_CHAR 和 NC_STRING。源文件物理布局、内部标记、过滤器和字节序可变。用户定义类型、超出能力的模型或要求源文件摘要相同的工作流请使用精确模式。GRIB 文件也可用精确模式保存。
 
 ### 体积模式的编码参数
 
-`--engine` 控制搜索策略，`--refs` 控制跨块引用。两者均不改变无损要求。精确模型只使用顺序原始块或 Zstandard 压缩块。
+`--engine` 控制搜索策略，`--refs` 控制跨块引用。两者均不改变无损要求。精确模式只使用顺序原始块或 Zstandard 压缩块。
 
 | 参数 | 行为 |
 |---|---|
