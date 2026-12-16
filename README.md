@@ -2,7 +2,7 @@
 
 [Markdown 手册中文版](docs/AER-NC-3.0.1-CN.md) · [Markdown 手册英文版](docs/AER-NC-3.0.1-EN.md) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
 
-**分层科学数组无损归档** · 文件修订号 3 · 2026-12-15
+**最后更新时间：2026-12-15**
 
 作者：陈钧湃
 
@@ -252,7 +252,7 @@ python -m aer_nc verify upgraded.aer --against vectors/source.nc
 
 # AER-NC 3.0.1 EN
 
-**Lossless Archival of Layered Scientific Arrays** · File Revision 3 · 2026-12-15
+**Latest Update：2026-12-15**
 
 [Chinese Markdown Manual](docs/AER-NC-3.0.1-CN.md) · [English Markdown Manual](docs/AER-NC-3.0.1-EN.md) · [Reproducing Experiments](REPRODUCE.md) · [Citation and Publication](PUBLICATION.md)
 
