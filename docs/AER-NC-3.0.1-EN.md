@@ -4,6 +4,8 @@
 
 > Last updated: 2026-12-15
 
+### Warning: Due to my time and resource constraints, the current English version of the .md file is a translation based on DeepSeek V4 Flash and has not undergone specific text proofreading.
+
 ### Abstract
 
 This project originated from the need to save disk storage space. A pressure-level plane can be predicted from nearby grid points, the previous time step, or an adjacent pressure level. AER-NC stores reference distances, integer coefficients, and residuals in the file, allowing readers to operate without training models, consulting external dictionaries, or refitting coefficients. Choose Compact mode to reduce NetCDF archive size while retaining variable-level access. Choose Bytewise mode to reconstruct every byte of the original file. Both are lossless; see Section 1.2 for acceptance criteria.
