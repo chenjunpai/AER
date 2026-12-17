@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AER-NC wire 3 metadata",
+  "title": "AER-NC wire 4 metadata",
   "$defs": {
     "attr": {
       "type": "array",

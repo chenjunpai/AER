@@ -9,3 +9,8 @@ check: all
 clean:
 	rm -f aer_nc/libaer.so
 .PHONY: all check clean
+
+dist:
+	python3 tools/zipapp.py
+	SOURCE_DATE_EPOCH=1797379200 python3 -m pip wheel --no-deps --no-build-isolation --no-index -w dist .
+.PHONY: dist

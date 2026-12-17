@@ -1,4 +1,4 @@
-"""Second decoder for trusted revision 3 fixtures. Python + zstandard only.
+"""Second decoder for trusted revision 3 and 4 fixtures. Python + zstandard only.
 Prints the SHA-256 of canonical blocks in archive order. Not a schema validator.
 Scalar integer loop adapted from the reference Python algorithm.
 """
@@ -8,8 +8,6 @@ import hashlib
 import math
 import struct
 import json
-from concurrent.futures import ProcessPoolExecutor
-from itertools import product
 import zstandard
 
 
@@ -34,6 +32,9 @@ def decode(buf, shape, ref=None):
     h, w = shape
     n = h * w
     mode = buf[0]
+    pivot = 23 <= mode <= 30
+    if pivot:
+        mode -= 16
     need(len(buf) <= 1 + n * 4)
     if mode in (0, 6):
         return struct.unpack("<%d%s" % (n, "i" if not mode else "h"), buf[1:])
@@ -57,7 +58,7 @@ def decode(buf, shape, ref=None):
     need(len(buf) >= 9)
     lo, hi, code, idx = 0, MASK, int.from_bytes(buf[5:9], "big"), 9
     prefix = [[2048] * 32 for _ in range(33)]
-    if mode >= 7:
+    if mode >= 7 and not pivot:
         for c in range(33):
             for j in range(32):
                 d = c - j
@@ -84,7 +85,10 @@ def decode(buf, shape, ref=None):
         else:
             hi = mid
         if table is not None:
-            table[j] = f - (f >> 5) if b else f + ((4096 - f) >> 5)
+            if pivot:
+                table[j] = f - ((f + 62) >> 6) if b else f + ((4158 - f) >> 6)
+            else:
+                table[j] = f - (f >> 5) if b else f + ((4096 - f) >> 5)
         while lo >> 24 == hi >> 24:
             need(idx < len(buf), "truncated arithmetic code")
             code = ((code << 8) & MASK) | buf[idx]
@@ -142,9 +146,14 @@ def decode(buf, shape, ref=None):
             diag = above[x]
             if mode >= 10:
                 ctx = (ctx + 2) // 4
-            k = 0
-            while k < 32 and bit(prefix[ctx], k):
-                k += 1
+            if pivot and ctx and not bit(prefix[ctx], ctx - 1):
+                k = ctx - 1
+                while k and not bit(prefix[ctx], k - 1):
+                    k -= 1
+            else:
+                k = ctx if pivot else 0
+                while k < 32 and bit(prefix[ctx], k):
+                    k += 1
             left = above[x] = 2 * (k + ctx) if mode >= 10 else k
             z = int(k > 0)
             for j in range(1, k):
@@ -173,6 +182,27 @@ def tile(data, t, h, w, parent):
     if tag == "S":
         return unshuffle(frame(p), width)
     n = h * w
+    if tag == "F":
+        need(len(p)==width)
+        return p*n
+    if tag == "K":
+        need(not p and parent is not None)
+        return parent
+    if tag in ("B","X"):
+        mask = (1 << (8*width))-1
+        def words(buf):
+            return [int.from_bytes(buf[i:i+width],"little") for i in range(0,len(buf),width)]
+        if p[0] == 0:
+            vals = words(unshuffle(frame(p[1:]),width))
+            for i,z in enumerate(vals):
+                d = (z>>1) ^ -(z&1)
+                vals[i] = (d + (vals[i-1] if tag=="B" and i%w else 0)) & mask
+        else:
+            need(p[0] == 1 and width <= 4)
+            vals = decode(p[1:],(h,w))
+        if tag == "X":
+            vals = [u+v for u,v in zip(vals,words(parent))]
+        return b"".join((x&mask).to_bytes(width,"little") for x in vals)
     if tag == "I":
         return b"".join(struct.pack("<I", v & MASK)[:width] for v in decode(p, (h, w)))
     if tag == "M":
@@ -219,72 +249,92 @@ def tile(data, t, h, w, parent):
     return struct.pack(fmt, *(restore(i, q) for i, q in enumerate(v)))
 
 
-def group(task):
-    path, pos, rows = task
-    buf = bytearray()
-    saved = {}
-    with open(path, "rb") as f:
-        f.seek(pos)
-        for i, (record, t, h, w) in enumerate(rows):
-            size, rawlen, tag, a, b, back = record
-            coded = f.read(size)
-            need(sha(coded) == b and coded[0] == tag)
-            raw = tile(coded, t, h, w, saved[i - back] if back else None)
-            need(len(raw) == rawlen and sha(raw) == a, "canonical digest")
-            saved[i] = raw
-            saved.pop(i - 256, None)
-            buf.extend(raw)
-    return buf
-
-
 def shapes(meta):
     step = meta["tile"]
     for v in meta["schema"]["vars"]:
         sh = v["shape"]
         if not all(sh):
             continue
-        if len(sh) < 2:
-            yield [(v["type"], 1, 1)] * ((sh[0] + 65535) // 65536 if sh else 1)
-            continue
-        h, w = sh[-2:]
-        for y, x in product(range(0, h, step), range(0, w, step)):
-            yield [(v["type"], min(step, h - y), min(step, w - x))] * math.prod(sh[:-2])
+        if not sh:
+            yield (v["type"], 1, 1)
+        elif len(sh) == 1:
+            for i in range(0, sh[0], 65536):
+                yield (v["type"], 1, min(65536, sh[0]-i))
+        else:
+            h, w = sh[-2:]
+            for y in range(0, h, step):
+                for x in range(0, w, step):
+                    for _ in range(math.prod(sh[:-2])):
+                        yield (v["type"], min(step,h-y), min(step,w-x))
 
 
-def verify(path, jobs):
+def verify(path, jobs=1):
+    """Streaming second parser. Accept the old 'jobs' argument for callers."""
+    total = hashlib.sha256()
     with open(path, "rb") as f:
         header = f.read(64)
         magic, v, m, off, size, n, digest = struct.unpack("<8sHHQQI32s", header)
-        need(magic == b"AERNC\r\n\x1a" and v == 3 and m in (0, 1))
+        need(magic == b"AERNC\r\n\x1a" and v in (3,4) and m in (0,1))
         f.seek(off)
         z = f.read(size)
-        need(not f.read(1) and len(z) == size and sha(header[:32] + z) == digest)
-    data = frame(z)
-    need(len(data) == n)
-    j = int.from_bytes(data[:4], "little")
-    doc = json.loads(data[4 : 4 + j])
-    rows = list(struct.iter_unpack("<IIB32s32sH", data[4 + j :]))
-    tasks = []
-    pos = 64
-    i = 0
-    for entries in [([(0, 1, 1)]) for _ in rows] if m else shapes(doc):
-        task = [(rows[i + k], *shape) for k, shape in enumerate(entries)]
-        tasks.append((path, pos, task))
-        pos += sum(r[0][0] for r in task)
-        i += len(task)
-    need(pos == off and i == len(rows))
-    total = hashlib.sha256()
-    with ProcessPoolExecutor(jobs) as pool:
-        for raw in pool.map(group, tasks):
-            total.update(raw)
-    if m:
-        need(total.hexdigest() == doc["source_sha256"])
+        need(not f.read(1) and len(z) == size and sha(header[:32]+z) == digest)
+        data = frame(z)
+        need(len(data) == n)
+        flags = int.from_bytes(data[:4], "little")
+        j = flags & 0x7fffffff
+        doc = json.loads(data[4:4+j])
+        tail = data[4+j:]
+        paged = flags != j
+        if paged:
+            need(v == 4)
+            count = struct.unpack_from("<Q",tail)[0]
+            entries = list(struct.iter_unpack("<QQIQ32s",tail[8:]))
+            need(count > 0 and len(entries) == (count+1023)//1024)
+            data_end = entries[0][1]
+        else:
+            count = len(tail)//75
+            entries = [(64,off,0,None,None)]
+            data_end = off
+        layout = shapes(doc) if not m else None
+        pos, page_pos, i = 64, data_end, 0
+        saved = {}
+        for base, start, clen, volume, check in entries:
+            need(base == pos and start == page_pos, "coverage")
+            if paged:
+                f.seek(start)
+                z = f.read(clen)
+                need(sha(z) == check)
+                page_pos += clen
+                records = frame(z)
+                need(len(records) == min(1024,count-i)*75)
+            else:
+                records = tail
+            f.seek(pos)
+            logical = 0
+            for size, rawlen, tag, a, b, back in struct.iter_unpack("<IIB32s32sH",records):
+                t, h, w = next(layout) if not m else (0,1,1)
+                coded = f.read(size)
+                need(len(coded)==size and sha(coded)==b and coded[0]==tag)
+                raw = tile(coded,t,h,w,saved[i-back] if back else None)
+                need(len(raw)==rawlen and sha(raw)==a,"canonical digest")
+                total.update(raw)
+                if not m and t not in (2,12):
+                    saved[i] = raw
+                saved.pop(i-256,None)
+                pos += size
+                logical += rawlen
+                i += 1
+            need(volume is None or volume == logical)
+        need(i==count and pos==data_end and page_pos==off)
+        if m:
+            need(total.hexdigest()==doc["source_sha256"])
+        else:
+            need(next(layout,None) is None)
     return total.hexdigest()
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("path")
-    p.add_argument("-j", type=int, default=1)
     args = p.parse_args()
-    print(verify(args.path, args.j), args.path)
+    print(verify(args.path), args.path)

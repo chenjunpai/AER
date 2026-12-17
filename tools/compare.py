@@ -1,64 +1,37 @@
-"""Reproduce one version of the ERA5 comparison. See REPRODUCE.md, section 5."""
-
+"""Measure both native releases on exactly the supplied inputs in isolated processes."""
 import argparse
 import csv
-import hashlib
+import json
+import os
 from pathlib import Path
+import subprocess
 import sys
-import tempfile
-
-
-def sha(path):
-    h = hashlib.sha256()
-    with path.open("rb") as src:
-        for chunk in iter(lambda: src.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def run(args):
-    # Each version runs in its own interpreter with its own compiled integer core.
-    sys.path.insert(0, str(args.root.resolve()))
-    from aer_nc import Reader, pack, __version__
-
-    old = args.version == "1.1"
-    expected = "1.1.0" if old else "3.0.1"
-    if __version__ != expected:
-        raise ValueError(f"expected aer_nc {expected}, found {__version__}")
-    if old:
-        # Only the 1.1.0 API needs the original profile literals.
-        api = {"compact": "science", "bytewise": "exact"}
-    else:
-        api = {"compact": "compact", "bytewise": "bytewise"}
-    w = csv.writer(sys.stdout, lineterminator="\n")
-    w.writerow(["version", "input", "mode", "source_bytes", "archive_bytes",
-                "saved_pct", "input_sha256", "archive_sha256"])
-    for name in ("accum", "instant", "pressure"):
-        src = getattr(args, name)
-        for mode in ("bytewise", "compact"):
-            with tempfile.TemporaryDirectory(dir=".") as td:
-                out = Path(td) / "archive.aer"
-                engine = "aer" if mode == "compact" else "auto"
-                if args.version == "2.0":
-                    engine = "v2"
-                pack(src, out, mode=api[mode], engine=engine, tile=128)
-                with Reader(out) as r:
-                    r.verify(src)
-                    if mode == "bytewise":
-                        dest = Path(td) / "restored.nc"
-                        r.unpack(dest)
-                        if sha(dest) != sha(src):
-                            raise ValueError("restored file differs")
-                n, b = src.stat().st_size, out.stat().st_size
-                w.writerow([args.version, name, mode, n, b, f"{100*(1-b/n):.4f}",
-                            sha(src), sha(out)])
-                sys.stdout.flush()
-
-
-if __name__ == "__main__":
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("root", type=Path, help="source tree containing aer_nc")
-    p.add_argument("version", choices=["1.1", "2.0", "3.0"])
-    for key in ("accum", "instant", "pressure"):
-        p.add_argument(key, type=Path)
-    run(p.parse_args())
+from tempfile import TemporaryDirectory
+base=Path(__file__).resolve().parents[1]
+p=argparse.ArgumentParser()
+p.add_argument("inputs",nargs="+",type=Path)
+p.add_argument("--output",type=Path,required=True)
+p.add_argument("--stream",action="store_true")
+a=p.parse_args()
+a.output.mkdir()
+env={**os.environ,"OMP_NUM_THREADS":"1","OPENBLAS_NUM_THREADS":"1"}
+for key in ("AER4_TILE_LIB","AER3_TILE_LIB"):
+    env.pop(key,None)
+for tree in [base/"legacy"/"3.0.1",base]:
+    subprocess.run(["make","-C",str(tree)],check=True,env=env)
+with (a.output/"measurements.jsonl").open("x",encoding="utf8") as log:
+    for src in a.inputs:
+        configs=[(base/"legacy"/"3.0.1","aer"),(base,"aer")]
+        if a.stream:
+            configs.append((base,"stream"))
+        for tree,engine in configs:
+            with TemporaryDirectory(dir=a.output) as tmp:
+                dest=Path(tmp)/"archive.aer"
+                args=[sys.executable,str(base/"tools"/"measure.py"),str(src),str(dest),engine]
+                result=json.loads(subprocess.check_output(args,env=dict(env,PYTHONPATH=str(tree))))
+                print(json.dumps(result),file=log,flush=True)
+                print(src.name,result["version"],engine,result["archive_bytes"],flush=True)
+                if engine=="aer" and tree==base:
+                    with (a.output/"exports.jsonl").open("a",encoding="utf8") as out:
+                        subprocess.run([sys.executable,str(base/"tools"/"roundtrip.py"),str(dest),str(src)],
+                                       env=env,stdout=out,check=True)

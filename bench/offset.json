@@ -1,0 +1,19 @@
+{
+  "mode": "bytewise",
+  "source_sha256": "fb23adaeaec9ecd488b45cf84594be3635ccb146e409accd989f2ec42d7c1245",
+  "blocks": 30721,
+  "archive_bytes": 128849053275,
+  "allocated_bytes": 125984768,
+  "last_offset": 128849049664,
+  "root_offset": 128849052802,
+  "verified_blocks": [
+    0,
+    1,
+    1023,
+    1024,
+    30719,
+    30720
+  ],
+  "elapsed_s": 79.605,
+  "peak_rss_kib": 35336
+}

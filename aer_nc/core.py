@@ -1,4 +1,4 @@
-"""AER-NC 3.0.1. Lossless scientific data or the original file bytes. See README.md."""
+"""AER-NC 4.0.0. Lossless scientific data or the original file bytes. See README.md."""
 
 import argparse
 import hashlib
@@ -6,6 +6,7 @@ import json
 import math
 import os
 import struct
+import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,8 +20,7 @@ from .ncbridge import need
 from .transform import LIMIT, choose, compress, invert, zread
 from .validation import manifest_check, parse, record, typesize
 
-MAGIC = b"AERNC\r\n\x1a"
-HEADER = struct.Struct("<8sHHQQI32s")
+from .pages import HEADER, MAGIC, Index
 hashb = lambda b: hashlib.sha256(b).hexdigest()
 
 
@@ -92,7 +92,7 @@ def fresh(out):
 
 
 RECORD = {2: struct.Struct("<IIB32s32s"), 3: struct.Struct("<IIB32s32sH")}
-ENGINES = ("aer", "portable", "auto", "fast", "v2", "lattice", "plain")
+ENGINES = ("aer", "portable", "auto", "fast", "stream", "v2", "lattice", "plain")
 
 
 def directory(doc, offset, revision=3):
@@ -140,7 +140,7 @@ def parse_binary(data, version):
 
 
 def candidates(v, s, start, policy):
-    if v["type"] not in (5, 6) or policy == "none":
+    if v["type"] in (2, 12) or policy == "none":
         return
     stride = 1
     for d in range(len(start) - 3, -1, -1):
@@ -168,67 +168,101 @@ def candidates(v, s, start, policy):
         stride *= v["shape"][d]
 
 
-def pack(src, target, mode="compact", engine="auto", tile=128, refs="auto"):
-    """Archive NetCDF values (compact) or all input bytes (bytewise)."""
+def plan(src, tile=128):
+    """Count blocks from the schema only. Never reads array payloads."""
+    from .pages import CAP, ROW, ENTRY, count, metadata
+    need(tile in (32,64,128,256,512))
+    with nc.dataset(src) as (s, _):
+        manifest_check(s)
+        total = sum(count(v["shape"], tile) for v in s["vars"])
+        n = Path(src).stat().st_size
+        j = len(metadata(dict(profile="science", source_size=n, source_sha256="0"*64,
+                              tile=tile, schema=s)))
+        old = 4+j+ROW.size*total
+        paged = total > CAP or old > LIMIT
+        pages = (total+CAP-1)//CAP if paged else 0
+        size = 12+j+pages*ENTRY.size if paged else old
+        return dict(format=s["format"], source_bytes=n, tile=tile, blocks=total,
+                    old_directory_bytes=old, old_limit_exceeded=old>LIMIT,
+                    external_pages=pages, root_bytes=size, root_fits=size<=LIMIT)
+
+
+def pack(src, target, mode="compact", engine="auto", tile=128, refs="auto",
+         *, check="stream", progress=0):
+    """Write revision 4, or a legacy revision 2 file with the explicit v2 engine."""
+    from . import words
+    from .pages import Writer, count
+    from contextlib import ExitStack
     mode = normalize_mode(mode)
     need(refs in ("auto", "all", "none", "level", "time"))
-    revision = 2 if engine == "v2" else 3
+    need(check in ("stream", "export") and progress >= 0)
+    revision = 2 if engine == "v2" else 4
     src = Path(src)
-    need(
-        engine in ENGINES
-        and tile in (32, 64, 128, 256, 512)
-    )
+    need(engine in ENGINES and tile in (32, 64, 128, 256, 512))
     if engine == "auto":
-        engine = (
-            "aer"
-            if os.getenv("AER3_TILE_LIB")
-            or Path(__file__).with_name("libaer.so").is_file()
-            else "portable"
-        )
-    if mode == "compact" and engine != "portable":
+        engine = ("aer" if os.getenv("AER4_TILE_LIB") or os.getenv("AER3_TILE_LIB")
+                  or Path(__file__).with_name("libaer.so").is_file() else "portable")
+    if mode == "compact" and engine not in ("portable", "stream"):
         try:
             from . import codec
-
             need(callable(codec.encode), "native encoder")
         except OSError as exc:
             raise RuntimeError("Run make first or use --engine portable") from exc
-    doc = dict(
-        profile=WIRE[mode],
-        source_size=src.stat().st_size,
-        source_sha256=digest(src),
-        tile=tile,
-        records=[],
-    )
+    if progress:
+        print("Computing source SHA-256", file=sys.stderr, flush=True)
+    doc = dict(profile=WIRE[mode], source_size=src.stat().st_size,
+               source_sha256=digest(src), tile=tile, records=[])
     with fresh(target) as tmp:
-        with tmp.open("xb") as out:
-            out.write(bytes(HEADER.size))
+        with tmp.open("xb") as out, ExitStack() as stack:
+            if revision == 4:
+                writer = stack.enter_context(Writer(out, tmp.parent))
+            else:
+                out.write(bytes(64))
+            i = 0
 
-            def emit(raw, t, shape, options):
-                b = choose(raw, t, shape, None, engine)
+            def emit(raw, t, shape, opts, same=None):
+                nonlocal i
+                need(0 < len(raw) <= LIMIT, "slab too large, use --mode bytewise")
                 back = depth = 0
                 prev = None
-                for distance, source, level in options:
-                    candidate = choose(raw, t, shape, source, engine, delta_only=True)
-                    if len(candidate) < len(b) and candidate[:1] in (b"T", b"D"):
-                        b, back, prev, depth = candidate, distance, source, level + 1
-                need(
-                    invert(b, len(raw), t, shape, prev) == raw, "codec roundtrip failed"
-                )
-                doc["records"].append(
-                    [
-                        out.tell(),
-                        len(b),
-                        len(raw),
-                        chr(b[0]),
-                        hashb(raw),
-                        hashb(b),
-                        back,
-                    ]
-                )
-                out.write(b)
+                b = words.constant(raw, t) if revision == 4 else None
+                if b is None and same:
+                    back, prev, level = same
+                    depth = level+1
+                    b = b"K"
+                if b is None:
+                    grid = []
+                    b = choose(raw, t, shape, None, engine, grid=grid)
+                    word = (revision == 4 and t not in (0,2,12) and len(shape) >= 2
+                            and len(raw) >= 64)
+                    extra = word and (engine == "stream" or b[:1] in (b"Z", b"S", b"R"))
+                    if extra and (t in (5,6) or engine in ("portable","stream") or
+                                  nc.dtype(t).itemsize > 4):
+                        b = words.offer_word(raw,t,shape,None,engine,b)
+                    for distance, source, level in opts:
+                        if t in (5,6) and engine != "stream":
+                            candidate = choose(raw, t, shape, source, engine, delta_only=True, grid=grid)
+                            if len(candidate) < len(b) and candidate[:1] in (b"T", b"D"):
+                                b, back, prev, depth = candidate, distance, source, level+1
+                        if word and (extra or t not in (5,6)):
+                            candidate = words.offer_word(raw,t,shape,source,engine,b)
+                            if len(candidate) < len(b):
+                                b, back, prev, depth = candidate, distance, source, level+1
+                need(invert(b, len(raw), t, shape, prev, revision=revision) == raw,
+                     "codec roundtrip failed")
+                if revision == 4:
+                    writer.emit(b, len(raw), hashlib.sha256(raw).digest(), back)
+                else:
+                    doc["records"].append([out.tell(), len(b), len(raw), chr(b[0]),
+                                           hashb(raw), hashb(b), back])
+                    out.write(b)
+                i += 1
+                if progress and (i % progress == 0 or i == total):
+                    print(f"{i}/{total} blocks, {out.tell()-64} payload bytes", file=sys.stderr, flush=True)
                 return depth
 
             if mode == "bytewise":
+                total = (doc["source_size"] + (4<<20)-1) // (4<<20)
                 with src.open("rb") as f:
                     for raw in iter(lambda: f.read(4 << 20), b""):
                         emit(raw, 0, (), [])
@@ -236,33 +270,56 @@ def pack(src, target, mode="compact", engine="auto", tile=128, refs="auto"):
                 with nc.dataset(src) as (s, links):
                     manifest_check(s)
                     doc["schema"] = s
-                    for v, l in zip(s["vars"], links):
+                    total = sum(count(v["shape"], tile) for v in s["vars"])
+                    from .pages import CAP, ROW, ENTRY, metadata
+                    header_size = 4 + len(metadata(doc))
+                    legacy_size = header_size + total * RECORD[2].size
+                    if revision == 2:
+                        need(legacy_size <= LIMIT, "v2 directory exceeds 64 MiB, use revision 4")
+                    elif total > CAP or header_size + total*ROW.size > LIMIT:
+                        need(header_size + 8 + ENTRY.size*((total+CAP-1)//CAP) <= LIMIT,
+                             "metadata and page table exceed 64 MiB root")
+                    for v, link in zip(s["vars"], links):
                         cache = {}
+                        t = v["type"]
+                        keep = len(v["shape"]) > 2 and t not in (2,12) and refs != "none"
                         for start, shape, key in layout(v["shape"], tile):
-                            raw = nc.slab(l, v["type"], start, shape)
-                            i = len(doc["records"])
-                            distances = (
-                                ([1] if not key and tm_axis(v, s) else [])
-                                if revision == 2
-                                else candidates(v, s, start, refs)
-                            )
-                            opts = [
-                                (d, *cache[i - d])
-                                for d in distances
-                                if i - d in cache and cache[i - d][1] < 7
-                            ]
-                            depth = emit(raw, v["type"], shape, opts)
-                            if v["type"] in (5, 6) and len(shape) > 2:
-                                cache[i] = (raw, depth)
-                                cache.pop(i - 256, None)
-            head, z = directory(doc, out.tell(), revision)
-            out.write(z)
-            out.seek(0)
-            out.write(head)
+                            raw = nc.slab(link, t, start, shape)
+                            distances = (([1] if not key and tm_axis(v,s) and t in (5,6) else [])
+                                         if revision == 2 else candidates(v,s,start,refs))
+                            opts, same = [], None
+                            for d in distances:
+                                if i-d not in cache:
+                                    continue
+                                source, level, origin = cache[i-d]
+                                if revision == 4 and source == raw and origin in cache:
+                                    anchor, lev, _ = cache[origin]
+                                    if lev < 7 and i-origin <= 256:
+                                        # A copy may skip steps on one axis, never turn a corner.
+                                        if i-origin == d or (d == 1 and i-origin <= start[-3]):
+                                            same = (i-origin,anchor,lev)
+                                            break
+                                if level < 7:
+                                    opts.append((d,source,level))
+                            depth = emit(raw,t,shape,opts,same)
+                            if keep:
+                                j = i-1
+                                origin = j-same[0] if same and depth else j
+                                cache[j] = (raw,depth,origin)
+                                cache.pop(j-256,None)
+                        nc.retire(link,s["format"])
+            if revision == 4:
+                writer.finish(doc)
+            else:
+                head,z = directory(doc,out.tell(),revision)
+                out.write(z)
+                out.seek(0)
+                out.write(head)
+        if progress:
+            print("Rechecking source SHA-256 and verifying archive", file=sys.stderr, flush=True)
         need(digest(src) == doc["source_sha256"], "source changed during encoding")
         with Reader(tmp) as rd:
-            if mode == "compact":
-                # Write and re-open a real NC before releasing the archive.
+            if mode == "compact" and check == "export":
                 rd.unpack(tmp.parent / "roundtrip.nc")
             else:
                 rd.verify()
@@ -291,7 +348,7 @@ class Reader:
         magic, v, m, pos, n, u, h = HEADER.unpack(f.read(HEADER.size))
         self.revision = v
         need(
-            (magic == MAGIC and v in (1, 2, 3) or magic == b"AXLAB\r\n\x1a" and v == 1)
+            (magic == MAGIC and v in (1, 2, 3, 4) or magic == b"AXLAB\r\n\x1a" and v == 1)
             and m in (0, 1),
             "unsupported archive",
         )
@@ -308,6 +365,9 @@ class Reader:
             "directory digest mismatch",
         )
         data = zread(b, u)
+        if v == 4:
+            Index(self, m, pos, data)
+            return
         if v == 1:
             d = parse(data)
             for r in d["records"]:
@@ -383,6 +443,12 @@ class Reader:
         need(len(self.blocks) == len(self.rec))
 
     def block(self, i, cache=None):
+        need(0 <= i < len(self.rec), "block number")
+        if self.revision == 4:
+            self.index.depth(i)
+        return self._decode(i, cache)
+
+    def _decode(self, i, cache):
         if cache is None:
             cache = {}
         if i in cache:
@@ -390,7 +456,7 @@ class Reader:
         prev = None
         vi, start, sh, parent = self.blocks[i]
         if parent is not None:
-            prev = self.block(parent, cache)
+            prev = self._decode(parent, cache)
         off, size, n, tag, digest0, digest1, _ = self.rec[i]
         self.f.seek(off)
         b = self.f.read(size)
@@ -403,7 +469,7 @@ class Reader:
         need(len(raw) == n and hashb(raw) == digest0, "decoded block hash mismatch")
         if t == 12:
             nc.stringlist(raw, math.prod(sh))
-        if vi is not None and t in (5, 6) and len(sh) > 2:
+        if vi is not None and t not in (2,12) and len(sh) > 2:
             if len(cache) >= 256:
                 cache.pop(next(iter(cache)))
             cache[i] = raw
@@ -433,11 +499,18 @@ class Reader:
     def _compare_source(self, source):
         with nc.dataset(source) as (s, links):
             compare_schema(self.schema, s)
+            last = None
             for i, (v, start, sh, parent) in enumerate(self.blocks):
+                if last is not None and last != v:
+                    nc.retire(links[last],s["format"])
+                last = v
                 raw = nc.slab(links[v], s["vars"][v]["type"], start, sh)
                 need(hashb(raw) == self.rec[i][4], "source data mismatch")
 
     def unpack(self, out):
+        if self.revision == 4 and self.mode == "compact":
+            for i in range(len(self.rec)):
+                self.index.depth(i)
         with fresh(out) as tmp:
             if self.mode == "bytewise":
                 with tmp.open("xb") as f:
@@ -445,8 +518,12 @@ class Reader:
                         f.write(raw)
                 need(digest(tmp) == self.doc["source_sha256"], "file SHA-256 mismatch")
             else:
-                with nc.dataset(tmp, self.schema) as links:
+                with nc.dataset(tmp, self.schema, tile=self.tile) as links:
+                    last = None
                     for v, start, sh, raw in self.stream():
+                        if last is not None and last != v:
+                            nc.retire(links[last],self.schema["format"])
+                        last = v
                         nc.slab(
                             links[v], self.schema["vars"][v]["type"], start, sh, raw
                         )
@@ -526,19 +603,18 @@ def touched(first, shape, ranges, tile):
 
 
 def migrate(src, target):
-    """Re-index a validated older archive without re-encoding its payloads."""
+    """Re-index a validated archive to revision 4 without changing payloads."""
+    from .pages import Writer
     with Reader(src) as old, fresh(target) as tmp:
         old.verify()
-        end = 64 + sum(r[1] for r in old.rec)
-        head, z = directory(old.doc, end)
-        with tmp.open("xb") as out:
-            out.write(head)
-            old.f.seek(64)
-            for r in old.rec:
-                out.write(old.f.read(r[1]))
-            out.write(z)
+        with tmp.open("xb") as out, Writer(out, tmp.parent) as writer:
+            for off, size, n, tag, a, b, back in old.rec:
+                old.f.seek(off)
+                buf = old.f.read(size)
+                need(hashb(buf) == b, "source changed during migration")
+                writer.emit(buf, n, bytes.fromhex(a), back)
+            writer.finish(old.doc)
         with Reader(tmp) as new:
-            need(new.doc == old.doc)
             new.verify()
 
 
@@ -551,10 +627,10 @@ def to_aer(ds, target, *, engine="auto", tile=128, refs="auto", **netcdf_options
 
 
 def main():
-    p = argparse.ArgumentParser(prog="aer-nc", description="AER-NC 3.0.1 · NetCDF lossless archive")
-    p.add_argument("--version", action="version", version="AER-NC 3.0.1")
+    p = argparse.ArgumentParser(prog="aer-nc", description="AER-NC 4.0.0 · NetCDF lossless archive")
+    p.add_argument("--version", action="version", version="AER-NC 4.0.0")
     cmd = p.add_subparsers(dest="action", required=True)
-    for action in ("pack", "unpack", "verify", "info", "extract", "migrate"):
+    for action in ("pack", "unpack", "verify", "info", "extract", "migrate", "plan"):
         q = cmd.add_parser(action)
         q.add_argument("input", type=Path)
         if action in ("pack", "unpack", "extract", "migrate"):
@@ -570,10 +646,15 @@ def main():
                 help="compact (体积模式, default) preserves NetCDF stored values and metadata. "
                      "bytewise (精确模型) restores every source byte. Chinese names also accepted.",
             )
+            q.add_argument("--check", choices=("stream","export"), default="stream",
+                           help="verify stream or additionally round-trip through a new NetCDF file")
+            q.add_argument("--progress", type=int, default=0, metavar="BLOCKS")
             q.add_argument("--engine", choices=ENGINES, default="auto")
             q.add_argument(
                 "--tile", type=int, choices=[32, 64, 128, 256, 512], default=128
             )
+        if action == "plan":
+            q.add_argument("--tile", type=int, choices=[32,64,128,256,512], default=128)
         if action == "verify":
             q.add_argument("--against", type=Path)
         if action == "info":
@@ -584,11 +665,14 @@ def main():
             q.add_argument("--var", required=True)
             q.add_argument("--slice", dest="sl")
     a = p.parse_args()
+    if a.action == "plan":
+        print(json.dumps(plan(a.input, a.tile), indent=2))
+        return
     if a.action == "migrate":
         migrate(a.input, a.output)
         return
     if a.action == "pack":
-        pack(a.input, a.output, a.mode, a.engine, a.tile, a.refs)
+        pack(a.input, a.output, a.mode, a.engine, a.tile, a.refs, check=a.check, progress=a.progress)
         print(
             a.mode,
             "verified",
@@ -640,7 +724,7 @@ def main():
                     name,
                     nc.TYPES[v["type"]],
                     v["shape"],
-                    sum(r.rec[i][1] for i in range(first, end)),
+                    (r.rec[end-1][0]+r.rec[end-1][1]-r.rec[first][0]) if first < end else 0,
                     "payload bytes",
                 )
         else:

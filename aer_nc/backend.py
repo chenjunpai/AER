@@ -89,7 +89,7 @@ class AERBackend(BackendEntrypoint):
         "concat_characters",
         "use_cftime",
     )
-    description = "AER-NC revision 3 · compact (体积模式) NetCDF arrays"
+    description = "AER-NC revisions 1–4 · compact (体积模式) NetCDF arrays"
 
     def guess_can_open(self, filename_or_obj):
         try:

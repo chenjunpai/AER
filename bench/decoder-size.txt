@@ -1,0 +1,12 @@
+./size-XU8a5z/decoder.o  :
+section           size   addr
+.text             2821      0
+.data                0      0
+.bss                 0      0
+.rodata              3      0
+.comment            32      0
+.note.GNU-stack      0      0
+.eh_frame          160      0
+Total             3016
+
+

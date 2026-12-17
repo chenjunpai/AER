@@ -100,7 +100,7 @@ def pred(prev, base, e):
     return t.astype("i4")
 
 
-def choose(raw, t, shape, previous, engine, masked=True, delta_only=False):
+def choose(raw, t, shape, previous, engine, masked=True, delta_only=False, grid=None):
     need(len(raw) <= LIMIT, "slab too large, use --mode bytewise")
     best = b"R" + raw
 
@@ -118,7 +118,7 @@ def choose(raw, t, shape, previous, engine, masked=True, delta_only=False):
     a = np.frombuffer(raw, dt).reshape(shape)
     if w > 1 and not delta_only:
         offer(b"S" + compress(np.frombuffer(raw, "u1").reshape(-1, w).T.tobytes()))
-    if len(shape) < 2 or a.size < 64:
+    if engine == "stream" or len(shape) < 2 or a.size < 64:
         return best
     tile = shape[-2:]
     if dt.kind in "iu" and w <= 4:
@@ -129,7 +129,13 @@ def choose(raw, t, shape, previous, engine, masked=True, delta_only=False):
             offer(b"I" + encode(q, engine))
     if dt.kind != "f":
         return best
-    x = (original if engine == "v2" else lattice)(a.reshape(tile))
+    # The current scale does not change while trying alternate parents.
+    if grid:
+        x = grid[0]
+    else:
+        x = (original if engine == "v2" else lattice)(a.reshape(tile))
+        if grid is not None:
+            grid.append(x)
     if x is None:
         # Preserve sparse nonfinite values bit for bit, including separate NaN payload bits.
         mask = ~np.isfinite(a)
@@ -184,13 +190,16 @@ def choose(raw, t, shape, previous, engine, masked=True, delta_only=False):
     return best
 
 
-def invert(b, n, t, shape, previous=None, revision=3):
+def invert(b, n, t, shape, previous=None, revision=4):
     tag = b[:1]
     b = b[1:]
     if tag == b"R":
         return b
     if tag == b"Z":
         return zread(b, n)
+    if revision == 4 and tag in (b"F", b"K", b"B", b"X"):
+        from .words import restore
+        return restore(tag, b, n, t, shape, previous)
     dt = dtype(t)
     w = dt.itemsize
     if tag == b"M":
@@ -223,7 +232,7 @@ def invert(b, n, t, shape, previous=None, revision=3):
             from .reference import decode
         need(
             b[0 if tag == b"I" else 10]
-            <= (14 if revision == 3 else 10 if revision == 2 else 9),
+            <= (30 if revision == 4 else 14 if revision == 3 else 10 if revision == 2 else 9),
             "bad mode",
         )
         if tag == b"I":

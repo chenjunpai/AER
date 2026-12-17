@@ -1,4 +1,4 @@
-/* AER-NC 3.0. C99 integer tile codec. See aer.h for buffer sizes. */
+/* AER-NC 4.0. C99 integer tile codec. See aer.h for buffer sizes. */
 #include "aer.h"
 #include <limits.h>
 #include <stddef.h>
@@ -11,6 +11,7 @@ typedef struct {
   const uint8_t *in;
   uint16_t stop[33][32], high[33][3];
   uint8_t above[MAX_W];
+  unsigned pivot;
 } State;
 static uint32_t get32(const uint8_t *p) {
   return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
@@ -32,8 +33,12 @@ static inline unsigned bit(State *s, uint16_t *p, unsigned b) {
     s->lo = mid + 1;
   else
     s->hi = mid;
-  if (p)
-    *p = (uint16_t)(b ? f - (f >> 5) : f + ((4096 - f) >> 5));
+  if (p) {
+    if (s->pivot)
+      *p = (uint16_t)(b ? f - ((f + 62) >> 6) : f + ((4158 - f) >> 6));
+    else
+      *p = (uint16_t)(b ? f - (f >> 5) : f + ((4096 - f) >> 5));
+  }
   while ((s->lo >> 24) == (s->hi >> 24)) {
     if (s->pos >= s->cap) {
       s->pos = s->cap + 1;
@@ -120,6 +125,8 @@ static uint32_t wide(const uint32_t *p, const uint32_t *r, int w, int radius,
 }
 static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
                   unsigned h, int mode, const uint32_t *ref) {
+  s->pivot = (unsigned)mode >> 4;
+  mode &= 15;
   s->hi = UINT32_MAX;
   s->pos = 5 + 2 * count(mode);
   int coeff[64] = {0};
@@ -132,7 +139,7 @@ static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
       coeff[j] = u >= 32768 ? u - 65536 : u;
     }
   }
-  if (mode >= 7) {
+  if (mode >= 7 && !s->pivot) {
     for (unsigned c = 0; c < 33; c++)
       for (unsigned j = 0; j < 32; j++) {
         int d = (int)c - (int)j;
@@ -149,7 +156,7 @@ static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
     for (int j = 0; j < 4; j++)
       s->code = (s->code << 8) | s->in[s->pos++];
   } else {
-    s->out[0] = (uint8_t)mode;
+    s->out[0] = (uint8_t)(mode + 16 * s->pivot);
     put32(s->out + 1, src[0]);
   }
   for (unsigned y = 0; y < h; y++) {
@@ -190,8 +197,17 @@ static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
       if (mode >= 10)
         ctx = (ctx + 2) / 4;
       unsigned k = 0, n = width32(z);
-      while (k < 32 && bit(s, &s->stop[ctx][k], k < n))
-        k++;
+      /* Pivot prefix tests the context threshold first. The downward
+         and upward arms need at most 32 decisions combined per symbol. */
+      if (s->pivot && ctx && !bit(s, &s->stop[ctx][ctx-1], n >= ctx)) {
+        k = ctx - 1;
+        while (k && !bit(s, &s->stop[ctx][k-1], n >= k))
+          --k;
+      } else {
+        k = s->pivot ? ctx : 0;
+        while (k < 32 && bit(s, &s->stop[ctx][k], k < n))
+          ++k;
+      }
       left = s->above[x] = (uint8_t)(mode >= 10 ? 2 * (k + ctx) : k);
       uint32_t u = k ? 1u : 0u;
       for (unsigned j = 1; j < k; j++) {
@@ -213,6 +229,7 @@ static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
     s->out[s->pos++] = (uint8_t)(s->lo >> (24 - 8 * j));
   return s->pos;
 }
+int aer_revision(void) { return 4; }
 int aer_decode(const uint8_t *in, size_t len, unsigned w, unsigned h,
                uint32_t *dst, const uint32_t *ref) {
   if (!in || !dst || !valid(w, h) || !len || len > 1u + 4 * w * h)
@@ -234,7 +251,8 @@ int aer_decode(const uint8_t *in, size_t len, unsigned w, unsigned h,
       dst[i] = get32(in + 1 + (mode == RAW ? 4 * i : 0));
     return 1;
   }
-  if (mode > 14 || (mode >= 13 && !ref) || len < 9)
+  if ((mode > 14 && (mode < 23 || mode > 30)) ||
+      ((mode & 15) >= 13 && !ref) || len < 9)
     return 0;
   State s = {0};
   s.in = in;
@@ -311,14 +329,16 @@ size_t aer_fast(const uint32_t *a, unsigned w, unsigned h, uint8_t *out,
 size_t aer_try(const uint32_t *a, unsigned w, unsigned h, uint8_t *out,
                size_t cap, int mode, const uint8_t *param,
                const uint32_t *ref) {
-  if (!a || !valid(w, h) || !out || mode < 7 || mode > 14 ||
-      cap < 9u + 2u * count(mode) || !param || (mode >= 13 && !ref))
+  int base = mode & 15;
+  if (!a || !valid(w, h) || !out || mode < 7 || mode > 30 ||
+      base < 7 || base > 14 || cap < 9u + 2u * count(base) ||
+      !param || (base >= 13 && !ref))
     return 0;
   State s = {0};
   s.out = out;
   s.cap = cap;
-  if (mode >= 9)
-    memcpy(out + 5, param, 2 * count(mode));
+  if (base >= 9)
+    memcpy(out + 5, param, 2 * count(base));
   return run(&s, a, NULL, w, h, mode, ref);
 }
 

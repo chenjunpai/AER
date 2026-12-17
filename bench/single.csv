@@ -1,5 +1,0 @@
-name,sha256,input_bytes,engine,bytes,blocks
-data_stream-oper_stepType-accum.nc,107455806e15dbac5c38074b73a87241052cf1dd5aa5db3303362911ea242997,2363516,v2,1572138,125
-data_stream-oper_stepType-accum.nc,107455806e15dbac5c38074b73a87241052cf1dd5aa5db3303362911ea242997,2363516,aer,1572391,125
-data_stream-oper_stepType-instant.nc,d2aa4240a3b9e7132a4dec8e945f431d572c48a6cdc94a79a747a2c3dd41a16f,18083985,v2,9868260,605
-data_stream-oper_stepType-instant.nc,d2aa4240a3b9e7132a4dec8e945f431d572c48a6cdc94a79a747a2c3dd41a16f,18083985,aer,9762980,605
