@@ -13,7 +13,7 @@ from aer_nc.core import main
 from aer_nc.modes import MODES, LABELS, PROFILES
 from aer_nc.validation import parse
 
-V = Path(__file__).resolve().parents[1] / "vectors"
+V = Path(__file__).resolve().parents[1] / "legacy" / "vectors"
 
 
 def command(*args):

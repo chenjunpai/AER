@@ -158,6 +158,9 @@ def typesize(t, sh, tag, n):
         need(n >= 4 * math.prod(sh))
     if tag in ("R", "Z"):
         return
+    if tag in ("F", "K", "B", "X"):
+        need(t not in (2, 12) and (tag == "F" or len(sh) >= (2 if tag == "B" else 3)))
+        return
     if tag == "S":
         need(t not in (2, 12))
         return

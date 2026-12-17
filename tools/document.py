@@ -1,75 +1,85 @@
-"""Build the HTML and PDF editions. Requires Markdown, WeasyPrint and Noto CJK fonts."""
-
+"""Generate one page per chapter using Pandoc, PyMuPDF and Noto Sans CJK SC."""
 from pathlib import Path
-from weasyprint import HTML
-import markdown
+import subprocess
+import re
+import tempfile
+import pymupdf as pdf
+from fontTools.ttLib import TTFont
+from fontTools import subset
 
-base = Path("docs/AER-NC-3.0")
-sections = Path(str(base) + ".md").read_text().split("\n## ")
-css = """
-@page{size:A4;margin:0}
-*{box-sizing:border-box}
-body{margin:0;background:#fff;font:10.2pt/1.62 "Noto Sans CJK SC",sans-serif;color:#143242}
-section{position:relative;width:210mm;min-height:296.7mm;margin:auto;background:white;padding:24mm 19mm 23mm;break-before:page}
-section:first-child{break-before:auto}
-header,footer{position:absolute;left:19mm;right:19mm;display:flex;justify-content:space-between;color:#296165;font:600 8pt/1.4 "DejaVu Sans","Noto Sans CJK SC";letter-spacing:.8pt}
-header{top:11mm;padding-bottom:3mm;border-bottom:.55pt solid #98bbbc}
-footer{bottom:10mm;padding-top:3mm;border-top:.55pt solid #98bbbc}
-header b,footer b{color:#00786c}
-h1{font:bold 47pt/1.1 "DejaVu Sans";letter-spacing:-2pt;margin:12mm 0 2mm;color:white}
-h2{font-size:21pt;line-height:1.38;margin:1mm 0 6mm;color:#133847}
-h3{font-size:13pt;line-height:1.4;margin:5.3mm 0 2.4mm;color:#007268}
-p{margin:0 0 3.1mm;line-break:strict;overflow-wrap:anywhere}
-blockquote{margin:4mm 0;background:#fdf5e6;padding:3mm 4mm;border-left:2.5pt solid #db8a3b}
-blockquote p{margin:0}
-code,pre{font:9.1pt/1.5 "DejaVu Sans Mono","Noto Sans CJK SC";color:#005753}
-pre{margin:3mm 0 4mm;padding:3.5mm 4mm;white-space:pre-wrap;background:#eaf4f3;border-radius:1.5mm}
-a{color:#006c69;text-decoration:underline;text-underline-offset:1.5pt}
-table{border-collapse:collapse;width:100%;font-size:9.6pt;line-height:1.55;margin:3mm 0 4.5mm}
-th,td{text-align:left;padding:1.85mm 2.4mm;border-bottom:.5pt solid #ccdddf}
-section:nth-child(10) td,section:nth-child(10) th{padding:1.15mm 2mm}section:nth-child(7) td{padding:1.55mm 2mm}th{background:#154151;color:#fff;font-weight:600}
-td:first-child{white-space:nowrap;font-weight:600}
-tbody tr:nth-child(even){background:#f0f6f6}
-ol,ul{padding-left:6mm}li{margin:0 0 2.5mm}
-.cover{background:#0b3341;color:#d7ebed;border-top:4mm solid #41c5ae}
-.cover h3,.cover b,.cover footer,.cover header{color:#80deca}
-.cover strong{color:white;font-size:20.5pt}
-.cover p:nth-of-type(2){font:11pt "DejaVu Sans";color:#a8cacc}
-.cover blockquote{background:none;border-color:#ffb464;color:#ffd496;padding:1mm 3mm;margin:7mm 0 9mm}
-.cover td,.cover th{background:#123e4c;border-color:#29606a;padding:1.6mm 2mm}
-.cover th{color:#87e5cf}.cover header,.cover footer{border-color:#36636d}
-@media screen{section{margin:14px auto;box-shadow:0 2px 16px #14324212} @media(max-width:800px){ section{width:100%;padding:64px 5% 74px;min-height:auto}header,footer{left:5%;right:5%;font-size:7pt}h1{font-size:35pt}table{font-size:9pt}td:first-child{white-space:normal}pre{overflow:auto}}}
-@media print{body{background:white}section{height:296.8mm}*{-webkit-print-color-adjust:exact}}
+CSS="""
+@font-face{font-family:Noto;src:url(Regular.otf)}
+@font-face{font-family:Noto;src:url(Bold.otf);font-weight:bold}
+@font-face{font-family:Mono;src:url(Mono.ttf)}
+body{margin:0;color:#153341;font-family:Noto,sans-serif;font-size:11pt;line-height:1.58}
+h1,h2,h3{font-family:Noto,sans-serif;font-weight:bold;line-height:1.3;margin:0}
+h1{font-size:45pt;color:white;margin:34pt 0 10pt}
+h2{font-size:22pt;color:#113849;margin:0 0 17pt}
+h3{font-size:13.6pt;margin:14pt 0 6pt;color:#03736a}
+p{margin:0 0 9pt}
+table{border-collapse:collapse;width:100%;font-size:9.7pt;margin:9pt 0 13pt;line-height:1.45}
+th,td{padding:4pt 5pt;text-align:left;border-bottom:.6pt solid #c4dcd9;vertical-align:top}
+th{background-color:#164759;color:#ffffff;font-weight:bold}
+td{background-color:#f2f7f7}
+pre,code{font-family:Mono,monospace;font-size:9.5pt;color:#005957;line-height:1.37}
+pre{background-color:#e9f5f3;padding:9pt;margin:9pt 0}
+a{color:#00746d}
+blockquote{margin:12pt 0;padding:7pt 9pt 1pt;border-left:2pt solid #df9345;background-color:#fff5e9}
+li{margin-bottom:5pt}ul,ol{padding-left:17pt}
 """
-out = (
-    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AER-NC 3.0 · 分层科学数组无损归档二进制规范</title><style>'
-    + css
-    + "</style><body>"
-)
-for i, s in enumerate(sections):
-    label = (
-        "BINARY FORMAT SPECIFICATION"
-        if not i
-        else "AER-NC    /    FORMAT SPECIFICATION"
-    )
-    content = markdown.markdown(
-        ("## " if i else "") + s, extensions=["tables", "fenced_code"]
-    )
-    out += f'<section class="{"part" if i else "cover"}"><header><b>{label}</b><span>REVISION 03　 /　 3.0.1</span></header><main>{content}</main><footer><span>AER-NC　/　分层科学数组无损归档</span><b>{i + 1:02}　 /　 {len(sections):02}</b></footer></section>'
-out += "</body></html>"
-html = Path(str(base) + ".html")
-html.write_text(out)
+cover="""
+body{color:#dcf2f0;font-size:11pt}
+strong{color:#fff;font-size:19pt}
+h3{color:#75dac4;margin:18pt 0 9pt}
+td,th{background-color:#133f51;color:#f2faf8;border-bottom:.5pt solid #436878}
+th{color:#88e0d0}
+blockquote{color:#ffcc8b;background-color:#103546;margin:13pt 0 22pt}
+"""
 
-doc = HTML(string=out).render()
-for i, page in enumerate(doc.pages):
-    lines = [
-        b
-        for b in page._page_box.descendants()
-        if hasattr(b, "text") and b.position_y > 80 and b.position_y < 1040
-    ]
-    print(
-        i + 1,
-        round(max((x.position_y + x.height for x in lines), default=0)),
-        lines[0].text[:18] if lines else "",
-    )
-doc.write_pdf(str(base) + ".pdf")
+def edition(fonts,lang):
+    stem="docs/AER-NC-4.0-"+lang
+    parts=re.split(r'(?m)(?=^## )',Path(stem+'.md').read_text())
+    doc=pdf.open()
+    toc=[]
+    for i,part in enumerate(parts):
+        page=doc.new_page(width=595.28,height=841.89)
+        body=subprocess.check_output(["pandoc","-f","gfm","-t","html","--no-highlight","--wrap=none"],input=part.encode()).decode()
+        body=re.sub(r'<colgroup>.*?</colgroup>','',body,flags=re.S)
+        body=re.sub(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+',lambda m:'<sup>'+m[0].translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹","0123456789"))+'</sup>',body)
+        body=body.replace('₂','<sub>2</sub>')
+        toc.append([1,part.splitlines()[0].lstrip('# '),i+1])
+        ink=pdf.utils.getColor('white') if not i else (0.074,0.30,0.33)
+        line=(.24,.45,.48) if not i else (.68,.81,.8)
+        if i==0:
+            page.draw_rect(page.rect,color=None,fill=(.063,.208,.275))
+            page.draw_rect((0,0,595.28,10),color=None,fill=(.21,.78,.67))
+        for y in (46,796):
+            page.draw_line((49,y),(546,y),width=.55,color=line)
+        page.insert_text((49,36),'AER-NC     /     BINARY FORMAT SPECIFICATION',fontsize=9,fontname="hebo",color=ink)
+        page.insert_text((481,36),'REV. 04    /    '+lang,fontsize=8.5,fontname="hebo",color=ink)
+        page.insert_text((49,814),'AER-NC 4.0     /     2026-12-16',fontsize=8.5,fontname="hebo",color=ink)
+        page.insert_text((511,814),f'{i+1:02}  /  {len(parts):02}',fontsize=8.5,fontname="hebo",color=ink)
+        spare,scale=page.insert_htmlbox((49,65,546,779),body,css=CSS+('' if i else cover),archive=fonts)
+        print(lang,i+1,round(spare,1),round(scale,3))
+        if scale<.73 or spare<0:
+            raise ValueError("layout")
+    doc.set_toc(toc)
+    doc.set_metadata({"title":"AER-NC 4.0 · "+("分层科学数组无损归档二进制规范" if lang=="CN" else "Binary Format Specification"),"subject":"Wire revision 4"})
+
+    doc.save(stem+".pdf",garbage=4,deflate=True)
+    doc.close()
+
+with tempfile.TemporaryDirectory(dir=".") as d:
+    for weight in ("Regular","Bold"):
+        font=TTFont("/usr/share/fonts/opentype/noto/NotoSansCJK-"+weight+".ttc",fontNumber=2)
+        chars="".join(p.read_text() for p in Path("docs").glob("*.md"))+"•‘’“”–—"
+        opts=subset.Options()
+        opts.retain_gids=True
+        sub=subset.Subsetter(options=opts)
+        sub.populate(text=chars+"".join(map(chr,range(32,127))))
+        sub.subset(font)
+        font.save(Path(d)/(weight+".otf"))
+    (Path(d)/"Mono.ttf").write_bytes(Path('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf').read_bytes())
+    archive=pdf.Archive(d)
+    for lang in ("CN","EN"):
+        edition(archive,lang)

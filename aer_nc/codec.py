@@ -5,8 +5,10 @@ from pathlib import Path
 import numpy as np
 
 lib = C.CDLL(
-    os.getenv("AER3_TILE_LIB") or str(Path(__file__).resolve().with_name("libaer.so"))
+    os.getenv("AER4_TILE_LIB") or os.getenv("AER3_TILE_LIB") or str(Path(__file__).resolve().with_name("libaer.so"))
 )
+if not hasattr(lib, "aer_revision") or lib.aer_revision() != 4:
+    raise OSError("rebuild libaer for revision 4")
 P, U, S = C.c_void_p, C.c_uint, C.c_size_t
 lib.aer_encode.argtypes = [P, U, U, P, P, S]
 lib.aer_encode.restype = S
@@ -87,6 +89,8 @@ def encode(a, engine="aer", ref=None):
         if not n:
             raise ValueError("encode error")
         best = b.raw[:n]
+    if engine == "words":
+        return best
     if len(best) < 26 or min(w, h) < 6:
         return best
     modes = [7, 8, 9, 10]
@@ -117,6 +121,12 @@ def encode(a, engine="aer", ref=None):
             par.ctypes.data,
             None if ref is None else ref.ctypes.data,
         )
+        if n:
+            best = t.raw[:n]
+    # Probe only the best fitted predictor. Same taps, shorter prefix near k=c.
+    if engine in ("aer", "fast") and 7 <= best[0] <= 14:
+        n = lib.aer_try(a.ctypes.data, w, h, t, len(best)-1, best[0]+16, best[5:],
+                        None if ref is None else ref.ctypes.data)
         if n:
             best = t.raw[:n]
     return best

@@ -1,4 +1,4 @@
-"""Public mode names and the fixed profile literals of wire revisions 1–3."""
+"""Public mode names and the fixed profile literals of wire revisions 1–4."""
 
 import warnings
 

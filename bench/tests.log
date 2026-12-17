@@ -1,3 +1,4 @@
+cc -std=c99 -Wall -Wextra -O3 -fPIC -shared aer_nc/aer.c -o aer_nc/libaer.so
 python3 -m aer_nc.codec
 Legacy vector, 256 round trips and truncation tests passed
 python3 -m unittest discover -s tests -v
@@ -17,7 +18,7 @@ test_floats (test_release.Release.test_floats) ... ok
 test_nan_bitmap (test_release.Release.test_nan_bitmap) ... ok
 test_netcdf4_classic (test_release.Release.test_netcdf4_classic) ... ok
 test_protect (test_release.Release.test_protect) ... ok
-test_bridge (test_v3.RevisionThree.test_bridge) ... ok
+test_bridge (test_v3.RevisionThree.test_bridge) ... skipped 'xarray'
 test_depth_cap (test_v3.RevisionThree.test_depth_cap) ... ok
 test_distances (test_v3.RevisionThree.test_distances) ... ok
 test_empty (test_v3.RevisionThree.test_empty) ... ok
@@ -29,15 +30,26 @@ test_legacy (test_v3.RevisionThree.test_legacy) ... ok
 test_model_constraints (test_v3.RevisionThree.test_model_constraints) ... ok
 test_no_ref (test_v3.RevisionThree.test_no_ref) ... ok
 test_reject_streams (test_v3.RevisionThree.test_reject_streams) ... ok
+test_bad_page (test_v4.RevisionFour.test_bad_page) ... ok
+test_boundaries_and_lru (test_v4.RevisionFour.test_boundaries_and_lru) ... ok
+test_count_without_scan (test_v4.RevisionFour.test_count_without_scan) ... ok
+test_deep_chain (test_v4.RevisionFour.test_deep_chain) ... ok
+test_descriptor_constraints (test_v4.RevisionFour.test_descriptor_constraints) ... ok
+test_interop (test_v4.RevisionFour.test_interop) ... ok
+test_migrate (test_v4.RevisionFour.test_migrate) ... ok
+test_pivot_vectors (test_v4.RevisionFour.test_pivot_vectors) ... ok
+test_real_paging (test_v4.RevisionFour.test_real_paging) ... ok
+test_semantic_export (test_v4.RevisionFour.test_semantic_export) ... ok
+test_words (test_v4.RevisionFour.test_words) ... ok
 test_fast_and_random (test_wire.Wire.test_fast_and_random) ... ok
 test_fast_cross (test_wire.Wire.test_fast_cross) ... ok
 test_known_files (test_wire.Wire.test_known_files) ... ok
 test_modes (test_wire.Wire.test_modes) ... ok
 test_multi_tile_access (test_wire.Wire.test_multi_tile_access) ... ok
 test_reject (test_wire.Wire.test_reject) ... ok
-test_xarray (test_wire.Wire.test_xarray) ... ok
+test_xarray (test_wire.Wire.test_xarray) ... skipped 'xarray optional'
 
 ----------------------------------------------------------------------
-Ran 35 tests in 3.084s
+Ran 46 tests in 2.976s
 
-OK
+OK (skipped=2)

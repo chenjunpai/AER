@@ -194,7 +194,7 @@ def scan(n):
     return dict(format=fmt.value, groups=groups, vars=vars), links
 
 
-def create(n, schema):
+def create(n, schema, tile=None):
     links = []
     gs = []
     dims = {}
@@ -225,6 +225,11 @@ def create(n, schema):
             and t != 12
             and math.prod(v["shape"]) >= 1024
         ):
+            if tile is not None:
+                shape = v["shape"]
+                chunks = ([min(65536, shape[0])] if len(shape) == 1 else
+                          [1]*(len(shape)-2) + [min(tile, x) for x in shape[-2:]])
+                call("def_var_chunking", g, vid.value, 0, (S*len(chunks))(*chunks))
             call("def_var_deflate", g, vid.value, 1, 1, 2)
         links.append((g, vid.value))
     call("enddef", n)
@@ -232,7 +237,7 @@ def create(n, schema):
 
 
 @contextmanager
-def dataset(path, schema=None):
+def dataset(path, schema=None, *, tile=None):
     n = I()
     if schema is None:
         call("open", os.fsencode(path), 0, B(n))
@@ -242,7 +247,7 @@ def dataset(path, schema=None):
         if schema is None:
             yield scan(n.value)
         else:
-            yield create(n.value, schema)
+            yield create(n.value, schema, tile)
     finally:
         call("close", n.value)
 
@@ -262,3 +267,9 @@ def fullname(schema, v):
         parts.append(g["name"])
         i = g["parent"]
     return "/" + "/".join(reversed(parts))
+
+
+def retire(link, fmt):
+    """Release a completed HDF5 variable's cache before scanning the next one."""
+    if fmt in (3, 4) and hasattr(LIB, "nc_set_var_chunk_cache"):
+        call("set_var_chunk_cache", *link, S(1024), S(1), C.c_float(0.75))

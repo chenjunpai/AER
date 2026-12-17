@@ -7,7 +7,7 @@ from aer_nc.transform import invert, lattice, compress, zread
 from aer_nc.validation import manifest_check
 from tools.standalone import verify
 
-V = Path(__file__).resolve().parents[1] / "vectors"
+V = Path(__file__).resolve().parents[1] / "legacy" / "vectors"
 
 
 class RevisionThree(unittest.TestCase):
@@ -85,8 +85,8 @@ class RevisionThree(unittest.TestCase):
             migrate(arc, new)
             with Reader(arc) as src, Reader(new) as dest:
                 dest.verify(V / "source.nc")
-                self.assertEqual(src.rec, dest.rec)
-                self.assertEqual((src.revision, dest.revision), (i, 3))
+                self.assertEqual(list(src.rec), list(dest.rec))
+                self.assertEqual((src.revision, dest.revision), (i, 4))
 
     def test_no_ref(self):
         pack(V / "layers.nc", self.f, refs="none")

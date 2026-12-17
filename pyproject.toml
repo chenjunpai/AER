@@ -4,7 +4,7 @@ build-backend="setuptools.build_meta"
 
 [project]
 name="aer-nc"
-version="3.0.1"
+version="4.0.0"
 description="AER-NC lossless scientific arrays and bytewise file archives"
 readme="README.md"
 requires-python=">=3.10"

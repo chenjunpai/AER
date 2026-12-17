@@ -12,6 +12,9 @@ def decode(buf, shape, ref=None):
     n = h * w
     need(1 <= w <= 512 and 1 <= h <= 512 and 1 <= len(buf) <= 4 * n + 1)
     mode = buf[0]
+    pivot = 23 <= mode <= 30
+    if pivot:
+        mode -= 16
     if mode in (0, 6):
         need(len(buf) == 1 + n * (4 if mode == 0 else 2))
         return (
@@ -42,7 +45,7 @@ def decode(buf, shape, ref=None):
     need(len(buf) >= 9)
     lo, hi, code, idx = 0, MASK, int.from_bytes(buf[5:9], "big"), 9
     prefix = [[2048] * 32 for _ in range(33)]
-    if mode >= 7:
+    if mode >= 7 and not pivot:
         for c in range(33):
             for j in range(32):
                 d = c - j
@@ -69,7 +72,10 @@ def decode(buf, shape, ref=None):
         else:
             hi = mid
         if table is not None:
-            table[j] = f - (f >> 5) if b else f + ((4096 - f) >> 5)
+            if pivot:
+                table[j] = f - ((f + 62) >> 6) if b else f + ((4158 - f) >> 6)
+            else:
+                table[j] = f - (f >> 5) if b else f + ((4096 - f) >> 5)
         while lo >> 24 == hi >> 24:
             need(idx < len(buf), "truncated arithmetic code")
             code = ((code << 8) & MASK) | buf[idx]
@@ -127,9 +133,14 @@ def decode(buf, shape, ref=None):
             diag = above[x]
             if mode >= 10:
                 ctx = (ctx + 2) // 4
-            k = 0
-            while k < 32 and bit(prefix[ctx], k):
-                k += 1
+            if pivot and ctx and not bit(prefix[ctx], ctx - 1):
+                k = ctx - 1
+                while k and not bit(prefix[ctx], k - 1):
+                    k -= 1
+            else:
+                k = ctx if pivot else 0
+                while k < 32 and bit(prefix[ctx], k):
+                    k += 1
             left = above[x] = 2 * (k + ctx) if mode >= 10 else k
             z = int(k > 0)
             for j in range(1, k):
