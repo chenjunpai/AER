@@ -34,7 +34,7 @@
 
 1.0 发布记录仅有单层整体近似值（体积模式约 11.42 MiB），没有气压层实测值。表中 1.1 为原版复测，2.0 为依据规范与同系列源码重建的基线，3.0 使用本包 3.0.1 工具。2.0 重建版单层合计比历史记录多 10 字节。相对 2.0，3.0 单层少 105,027 字节（0.92%），气压层少 8,214,785 字节（23.46%）。
 
-## 二、两种无损模式对比
+## 二、两种模式对比
 
 | 模式 / 样本 | 原始 NC (MiB) | AER 1.1 (MiB) | AER 2.0 (MiB) | AER 3.0 (MiB) |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@
 
 3.0 使用定点预测、二进制算术流和跨块引用。GCC 14.2、x86-64、`-Os -DAER_DECODE_ONLY` 下整数解码目标文件的 `.text` 为 2,625 字节，不含目录、运行库、Python 和工作内存。首轮气压层完整搜索耗时 240.533 秒，快速搜索为 98.878 秒。优化内存分配后的复测分别为 217.008 和 76.511 秒，归档与首轮逐字节相同。计时仅代表所测环境。
 
-## 四、大规模存储成本推算
+## 四、存储成本推算
 
 以下按 ERA5 单层实测字节比例线性推算，采用十进制单位（1 TB = 1,000 GB）。仅作容量估算，实际压缩率取决于数据特征。
 
@@ -100,6 +100,102 @@ python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
 ```
 
 源码目录中的 `make` 构建 C99 整数核心。源码目录下的 `python -m aer_nc` 自动加载它。随附的纯 Python wheel 和 zipapp 可单独使用，默认编码器为 portable，仍可慢速解码所有规范模式。为已安装的工具或 zipapp 启用原生核心，执行 `export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"`。只加载自己编译或信任的动态库。
+
+
+### 复现案例
+
+解压项目后，在包含 `requirements.txt` 和 `vectors` 的项目根目录逐步执行。输出目录须位于支持硬链接的本地文件系统，并使用新文件名。任一步报错时先停止排查。入门实验使用随包提供的 `vectors/layers.nc`，无需另外下载数据。
+
+#### 1. 准备运行环境
+
+Debian/Ubuntu 需要 Python 3.10 以上及 venv 支持。无 sudo 权限的集群可使用已有 Conda 环境或管理员提供的 NetCDF-C 与编译器；已配置环境无需重复执行 apt 和 venv 步骤。
+
+```bash
+# Debian / Ubuntu
+sudo apt-get install build-essential libnetcdf-dev
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python --version
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ls -lh vectors/layers.nc
+mkdir demo-linux
+```
+
+#### 2. 验证随包样本
+
+预期验证成功，独立读取器输出摘要。这两项成功并不表示原生核心已经编译。
+
+```bash
+python aer-nc.pyz verify vectors/joint.aer
+python tools/standalone.py vectors/joint.aer
+python -m aer_nc info vectors/layers.aer
+python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
+```
+
+#### 3. 编译并测试原生核心
+
+使用 GCC 并显式指定 C99。make check 包含编译依赖。若使用经典 Intel ICC，可改用下方替代命令。
+
+```bash
+make clean
+make CC=gcc CFLAGS="-std=c99 -Wall -Wextra -O3"
+make check CC=gcc CFLAGS="-std=c99 -Wall -Wextra -O3"
+ls -lh aer_nc/libaer.so
+```
+
+```bash
+# Intel ICC alternative
+make clean
+make CC=icc CFLAGS="-std=c99 -O3"
+make check CC=icc CFLAGS="-std=c99 -O3"
+```
+
+#### 4. 体积模式压缩、查看、验证与解压
+
+预期生成归档和还原 NC 文件。体积模式验证受支持的数据及元数据，不要求物理文件字节完全相同。
+
+```bash
+time python -m aer_nc pack vectors/layers.nc demo-linux/compact.aer --mode compact --engine fast
+python -m aer_nc info demo-linux/compact.aer
+python -m aer_nc verify demo-linux/compact.aer --against vectors/layers.nc
+time python -m aer_nc unpack demo-linux/compact.aer demo-linux/restored.nc
+```
+
+#### 5. 精确模式与 SHA-256 验证
+
+PowerShell 预期返回 True；Linux 预期 cmp 成功且两个 SHA-256 摘要相同。
+
+```bash
+python -m aer_nc pack vectors/layers.nc demo-linux/bytewise.aer --mode bytewise
+python -m aer_nc verify demo-linux/bytewise.aer --against vectors/layers.nc
+python -m aer_nc unpack demo-linux/bytewise.aer demo-linux/identical.nc
+cmp vectors/layers.nc demo-linux/identical.nc && sha256sum vectors/layers.nc demo-linux/identical.nc
+```
+
+#### 6. 统计文件大小与运行时间
+
+记录第 4 步体积模式压缩与解压的实际经过时间（Linux 的 real 或 PowerShell 的 TotalSeconds）。按实际字节数计算，不预设样本压缩率。
+
+```bash
+python -c "from pathlib import Path; n=Path('vectors/layers.nc').stat().st_size; [(print(p, 'bytes=', m, 'ratio=', round(n/m,3), 'saved_percent=', round(100*(1-m/n),2))) for p in [Path('demo-linux/compact.aer'),Path('demo-linux/bytewise.aer')] for m in [p.stat().st_size]]"
+```
+
+#### 7. 替换为实际 ERA5 或 GRIB 数据
+
+将实际文件放入项目根目录或替换引号内的路径。GRIB 使用精确模式。Linux 如需完整搜索实验，可将 fast 改为 aer，并使用新的输出文件名。
+
+```bash
+python -m aer_nc pack "ERA5 hourly data on pressure levels from 1940 to present.nc" demo-linux/era5-pressure.aer --mode compact --engine fast
+python -m aer_nc verify demo-linux/era5-pressure.aer --against "ERA5 hourly data on pressure levels from 1940 to present.nc"
+python -m aer_nc unpack demo-linux/era5-pressure.aer demo-linux/era5-restored.nc
+python -m aer_nc pack "ERA5 hourly data on single levels from 1940 to present.grib" demo-linux/era5-grib.aer --mode bytewise
+python -m aer_nc unpack demo-linux/era5-grib.aer demo-linux/era5-restored.grib
+```
+
+#### 8. 常见问题排查
+
+若无法加载 NetCDF-C，检查 `AER_NETCDF_LIB` 和依赖库；若输出已存在，换用新文件名或目录；若文件系统不支持硬链接，迁移到合适的本地文件系统。Linux 若在 `for (int j = ...)` 处报 `expected an expression`，可能缺少 C99 参数，请使用上述显式编译命令。无法编译原生核心时可使用 portable。以上为复现操作说明，并非新增实测结果。
 
 ## Windows 步骤
 
@@ -152,6 +248,90 @@ python -m aer_nc verify native.aer --against source.nc
 无需单独下载模型。体积模式通过 NetCDF-C 读取受支持的 NetCDF 数据模型。处理增强型文件时，请使用支持 NetCDF-4 的 NetCDF-C 构建版本。用户定义类型需要使用精确模式。数据模型与编码引擎可独立选择。
 
 配置参考 [Conda 的 Windows 安装说明](https://docs.conda.io/projects/conda/en/latest/user-guide/install/windows.html)和 [Unidata 的 NetCDF-C Windows 指南](https://docs.unidata.ucar.edu/netcdf-c/4.10.0/winbin.html)。
+
+
+### 逐步复现教学案例
+
+解压项目后，在包含 `requirements.txt` 和 `vectors` 的项目根目录逐步执行。输出目录须位于支持硬链接的本地文件系统，并使用新文件名。任一步报错时先停止排查。入门实验使用随包提供的 `vectors/layers.nc`，无需另外下载数据。
+
+#### 1. 准备运行环境
+
+使用已启用 Conda 的 PowerShell；若 DLL 实际名称不同，请修改对应路径。原生 Windows 尚未实测。
+
+```powershell
+conda create -n aer-nc -c conda-forge python=3.12 numpy zstandard libnetcdf pip
+conda activate aer-nc
+python -m pip install -r requirements.txt
+python --version
+Get-ChildItem "$env:CONDA_PREFIX\Library\bin\*netcdf*.dll"
+$env:AER_NETCDF_LIB = (Resolve-Path "$env:CONDA_PREFIX\Library\bin\netcdf.dll").Path
+Remove-Item Env:AER3_TILE_LIB -ErrorAction SilentlyContinue
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = "1"
+Get-Item vectors/layers.nc
+New-Item -ItemType Directory -Path demo-win
+```
+
+#### 2. 验证随包样本
+
+预期验证成功，独立读取器输出摘要。这两项成功并不表示原生核心已经编译。
+
+```powershell
+python aer-nc.pyz verify vectors/joint.aer
+python tools/standalone.py vectors/joint.aer
+python -m aer_nc info vectors/layers.aer
+python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
+```
+
+#### 3. 编译并测试原生核心
+
+跳过 Linux 的 make 命令。没有可信且兼容的 Windows DLL 时使用 portable 引擎，参见上文原生核心说明。
+
+#### 4. 体积模式压缩、查看、验证与解压
+
+预期生成归档和还原 NC 文件。体积模式验证受支持的数据及元数据，不要求物理文件字节完全相同。
+
+```powershell
+Measure-Command { python -m aer_nc pack vectors/layers.nc demo-win/compact.aer --mode compact --engine portable }
+python -m aer_nc info demo-win/compact.aer
+python -m aer_nc verify demo-win/compact.aer --against vectors/layers.nc
+Measure-Command { python -m aer_nc unpack demo-win/compact.aer demo-win/restored.nc }
+```
+
+#### 5. 精确模式与 SHA-256 验证
+
+PowerShell 预期返回 True；Linux 预期 cmp 成功且两个 SHA-256 摘要相同。
+
+```powershell
+python -m aer_nc pack vectors/layers.nc demo-win/bytewise.aer --mode bytewise
+python -m aer_nc verify demo-win/bytewise.aer --against vectors/layers.nc
+python -m aer_nc unpack demo-win/bytewise.aer demo-win/identical.nc
+(Get-FileHash vectors/layers.nc -Algorithm SHA256).Hash -eq (Get-FileHash demo-win/identical.nc -Algorithm SHA256).Hash
+```
+
+#### 6. 统计文件大小与运行时间
+
+记录第 4 步体积模式压缩与解压的实际经过时间（Linux 的 real 或 PowerShell 的 TotalSeconds）。按实际字节数计算，不预设样本压缩率。
+
+```powershell
+python -c "from pathlib import Path; n=Path('vectors/layers.nc').stat().st_size; [(print(p, 'bytes=', m, 'ratio=', round(n/m,3), 'saved_percent=', round(100*(1-m/n),2))) for p in [Path('demo-win/compact.aer'),Path('demo-win/bytewise.aer')] for m in [p.stat().st_size]]"
+```
+
+#### 7. 替换为实际 ERA5 或 GRIB 数据
+
+将实际文件放入项目根目录或替换引号内的路径。GRIB 使用精确模式。Linux 如需完整搜索实验，可将 fast 改为 aer，并使用新的输出文件名。
+
+```powershell
+python -m aer_nc pack "ERA5 hourly data on pressure levels from 1940 to present.nc" demo-win/era5-pressure.aer --mode compact --engine portable
+python -m aer_nc verify demo-win/era5-pressure.aer --against "ERA5 hourly data on pressure levels from 1940 to present.nc"
+python -m aer_nc unpack demo-win/era5-pressure.aer demo-win/era5-restored.nc
+python -m aer_nc pack "ERA5 hourly data on single levels from 1940 to present.grib" demo-win/era5-grib.aer --mode bytewise
+python -m aer_nc unpack demo-win/era5-grib.aer demo-win/era5-restored.grib
+```
+
+#### 8. 常见问题排查
+
+若无法加载 NetCDF-C，检查 `AER_NETCDF_LIB` 和依赖库；若输出已存在，换用新文件名或目录；若文件系统不支持硬链接，迁移到合适的本地文件系统。Linux 若在 `for (int j = ...)` 处报 `expected an expression`，可能缺少 C99 参数，请使用上述显式编译命令。无法编译原生核心时可使用 portable。以上为复现操作说明，并非新增实测结果。
 
 ## 选择还原目标
 
@@ -227,7 +407,7 @@ to_aer(small, "plane.aer", format="NETCDF3_CLASSIC", engine="fast")
 
 每次打开一个组，可传 group。xarray 可解释时间、掩码与缩放。读取原始值请使用 Reader。to_aer 通过临时 NetCDF 文件写出，逐位保证以该文件为起点。xarray 的上层类型转换、编码选项和遗漏的未使用维度无法凭空恢复。对现有 NC 归档请使用 pack。
 
-## 从旧版工具迁移
+## 从旧版迁移
 
 3.0.1 保持二进制修订号 3。已有文件可直接打开。旧模式名作为输入别名会发出迁移警告。新脚本请使用 `compact` 和 `bytewise`。比较 `Reader.mode` 或解析 `info --json` 的 `profile` 时也应使用这两个值。原始目录字段见规范第 2.1 节，使用 `Reader.doc["profile"]` 或 `info --wire-json` 可读取固定的磁盘值。目录结构校验应使用后者。
 
@@ -351,6 +531,102 @@ python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
 
 Running `make` in the source directory builds the C99 integer core. Running `python -m aer_nc` from that directory loads it automatically. The included pure Python wheel and zipapp can be used independently. Their default encoder is portable, and they can still decode all specified modes, albeit more slowly. To enable the native core for an installed tool or zipapp, run `export AER3_TILE_LIB="$PWD/aer_nc/libaer.so"`. Load only shared libraries you compiled yourself or trust.
 
+
+### Step-by-step reproducible example
+
+Run each step from the extracted project root (the directory containing `requirements.txt` and `vectors`). Use a new output directory on a local filesystem supporting hard links. Stop if any command fails. The bundled `vectors/layers.nc` is the input; no external download is needed.
+
+#### 1. Prepare the environment
+
+On Debian/Ubuntu, use Python 3.10+ with venv support. On a cluster without sudo, use an existing Conda environment or administrator-provided NetCDF-C and compiler instead; do not run the apt or venv steps in an already configured environment.
+
+```bash
+# Debian / Ubuntu
+sudo apt-get install build-essential libnetcdf-dev
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python --version
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ls -lh vectors/layers.nc
+mkdir demo-linux
+```
+
+#### 2. Check the bundled archives
+
+Expect successful verification and a digest from the standalone reader; these checks do not prove the native core is built.
+
+```bash
+python aer-nc.pyz verify vectors/joint.aer
+python tools/standalone.py vectors/joint.aer
+python -m aer_nc info vectors/layers.aer
+python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
+```
+
+#### 3. Build and test the native core
+
+Build with GCC and explicit C99 flags. `make check` depends on the build. If using classic Intel ICC, use the alternative below instead of GCC.
+
+```bash
+make clean
+make CC=gcc CFLAGS="-std=c99 -Wall -Wextra -O3"
+make check CC=gcc CFLAGS="-std=c99 -Wall -Wextra -O3"
+ls -lh aer_nc/libaer.so
+```
+
+```bash
+# Intel ICC alternative
+make clean
+make CC=icc CFLAGS="-std=c99 -O3"
+make check CC=icc CFLAGS="-std=c99 -O3"
+```
+
+#### 4. Compress, inspect, verify and restore
+
+The archive and restored NetCDF should be created successfully. Compact verification checks supported data and metadata, not physical file identity.
+
+```bash
+time python -m aer_nc pack vectors/layers.nc demo-linux/compact.aer --mode compact --engine fast
+python -m aer_nc info demo-linux/compact.aer
+python -m aer_nc verify demo-linux/compact.aer --against vectors/layers.nc
+time python -m aer_nc unpack demo-linux/compact.aer demo-linux/restored.nc
+```
+
+#### 5. Bytewise restoration and SHA-256
+
+Expect True in PowerShell or matching SHA-256 digests on Linux.
+
+```bash
+python -m aer_nc pack vectors/layers.nc demo-linux/bytewise.aer --mode bytewise
+python -m aer_nc verify demo-linux/bytewise.aer --against vectors/layers.nc
+python -m aer_nc unpack demo-linux/bytewise.aer demo-linux/identical.nc
+cmp vectors/layers.nc demo-linux/identical.nc && sha256sum vectors/layers.nc demo-linux/identical.nc
+```
+
+#### 6. Measure size and runtime
+
+Record the wall-clock time from step 4 (compact pack/unpack). Compare actual byte counts; no fixed compression ratio is promised for the bundled sample.
+
+```bash
+python -c "from pathlib import Path; n=Path('vectors/layers.nc').stat().st_size; [(print(p, 'bytes=', m, 'ratio=', round(n/m,3), 'saved_percent=', round(100*(1-m/n),2))) for p in [Path('demo-linux/compact.aer'),Path('demo-linux/bytewise.aer')] for m in [p.stat().st_size]]"
+```
+
+#### 7. Use your own ERA5 or GRIB data
+
+Copy your own files into the project root or replace the quoted paths. For GRIB use Bytewise Mode. For a full-search Linux experiment, replace fast with aer and use a fresh output name.
+
+```bash
+python -m aer_nc pack "ERA5 hourly data on pressure levels from 1940 to present.nc" demo-linux/era5-pressure.aer --mode compact --engine fast
+python -m aer_nc verify demo-linux/era5-pressure.aer --against "ERA5 hourly data on pressure levels from 1940 to present.nc"
+python -m aer_nc unpack demo-linux/era5-pressure.aer demo-linux/era5-restored.nc
+python -m aer_nc pack "ERA5 hourly data on single levels from 1940 to present.grib" demo-linux/era5-grib.aer --mode bytewise
+python -m aer_nc unpack demo-linux/era5-grib.aer demo-linux/era5-restored.grib
+```
+
+#### 8. Troubleshooting
+
+If NetCDF-C cannot be loaded, check `AER_NETCDF_LIB` and its dependencies. If output exists, choose a new name or directory. If the filesystem does not support hard links, move the experiment to a suitable local filesystem. On Linux, `expected an expression` at `for (int j = ...)` may indicate missing C99 flags; use the explicit build commands above. If native compilation is unavailable, use portable. These are documented reproduction instructions, not new measured results.
+
 ## Getting Started on Windows
 
 The following PowerShell setup is a suggested starting point. The project has been tested on Linux x86-64; native Windows operation has not been verified. Run commands from the project root. Use a local filesystem that supports hard links, such as NTFS, and choose new output filenames.
@@ -402,6 +678,90 @@ If no compatible DLL is available, leave `AER3_TILE_LIB` unset and use `--engine
 No separate model download is needed. Compact Mode reads supported NetCDF data models through NetCDF-C. For enhanced-model files, use a NetCDF-C build with NetCDF-4 support. User-defined types require Bytewise Mode. The chosen data model and the encoder engine are independent settings.
 
 Setup references include [Conda on Windows](https://docs.conda.io/projects/conda/en/latest/user-guide/install/windows.html) and [Unidata's NetCDF-C Windows guide](https://docs.unidata.ucar.edu/netcdf-c/4.10.0/winbin.html).
+
+
+### Step-by-step reproducible example
+
+Run each step from the extracted project root (the directory containing `requirements.txt` and `vectors`). Use a new output directory on a local filesystem supporting hard links. Stop if any command fails. The bundled `vectors/layers.nc` is the input; no external download is needed.
+
+#### 1. Prepare the environment
+
+Use a Conda-enabled PowerShell. Adjust the DLL filename if the listing differs. Native Windows has not been verified.
+
+```powershell
+conda create -n aer-nc -c conda-forge python=3.12 numpy zstandard libnetcdf pip
+conda activate aer-nc
+python -m pip install -r requirements.txt
+python --version
+Get-ChildItem "$env:CONDA_PREFIX\Library\bin\*netcdf*.dll"
+$env:AER_NETCDF_LIB = (Resolve-Path "$env:CONDA_PREFIX\Library\bin\netcdf.dll").Path
+Remove-Item Env:AER3_TILE_LIB -ErrorAction SilentlyContinue
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = "1"
+Get-Item vectors/layers.nc
+New-Item -ItemType Directory -Path demo-win
+```
+
+#### 2. Check the bundled archives
+
+Expect successful verification and a digest from the standalone reader; these checks do not prove the native core is built.
+
+```powershell
+python aer-nc.pyz verify vectors/joint.aer
+python tools/standalone.py vectors/joint.aer
+python -m aer_nc info vectors/layers.aer
+python -m aer_nc verify vectors/layers.aer --against vectors/layers.nc
+```
+
+#### 3. Build and test the native core
+
+Skip Linux make commands. Use portable unless you have a trusted compatible Windows DLL, as described above.
+
+#### 4. Compress, inspect, verify and restore
+
+The archive and restored NetCDF should be created successfully. Compact verification checks supported data and metadata, not physical file identity.
+
+```powershell
+Measure-Command { python -m aer_nc pack vectors/layers.nc demo-win/compact.aer --mode compact --engine portable }
+python -m aer_nc info demo-win/compact.aer
+python -m aer_nc verify demo-win/compact.aer --against vectors/layers.nc
+Measure-Command { python -m aer_nc unpack demo-win/compact.aer demo-win/restored.nc }
+```
+
+#### 5. Bytewise restoration and SHA-256
+
+Expect True in PowerShell or matching SHA-256 digests on Linux.
+
+```powershell
+python -m aer_nc pack vectors/layers.nc demo-win/bytewise.aer --mode bytewise
+python -m aer_nc verify demo-win/bytewise.aer --against vectors/layers.nc
+python -m aer_nc unpack demo-win/bytewise.aer demo-win/identical.nc
+(Get-FileHash vectors/layers.nc -Algorithm SHA256).Hash -eq (Get-FileHash demo-win/identical.nc -Algorithm SHA256).Hash
+```
+
+#### 6. Measure size and runtime
+
+Record the wall-clock time from step 4 (compact pack/unpack). Compare actual byte counts; no fixed compression ratio is promised for the bundled sample.
+
+```powershell
+python -c "from pathlib import Path; n=Path('vectors/layers.nc').stat().st_size; [(print(p, 'bytes=', m, 'ratio=', round(n/m,3), 'saved_percent=', round(100*(1-m/n),2))) for p in [Path('demo-win/compact.aer'),Path('demo-win/bytewise.aer')] for m in [p.stat().st_size]]"
+```
+
+#### 7. Use your own ERA5 or GRIB data
+
+Copy your own files into the project root or replace the quoted paths. For GRIB use Bytewise Mode. For a full-search Linux experiment, replace fast with aer and use a fresh output name.
+
+```powershell
+python -m aer_nc pack "ERA5 hourly data on pressure levels from 1940 to present.nc" demo-win/era5-pressure.aer --mode compact --engine portable
+python -m aer_nc verify demo-win/era5-pressure.aer --against "ERA5 hourly data on pressure levels from 1940 to present.nc"
+python -m aer_nc unpack demo-win/era5-pressure.aer demo-win/era5-restored.nc
+python -m aer_nc pack "ERA5 hourly data on single levels from 1940 to present.grib" demo-win/era5-grib.aer --mode bytewise
+python -m aer_nc unpack demo-win/era5-grib.aer demo-win/era5-restored.grib
+```
+
+#### 8. Troubleshooting
+
+If NetCDF-C cannot be loaded, check `AER_NETCDF_LIB` and its dependencies. If output exists, choose a new name or directory. If the filesystem does not support hard links, move the experiment to a suitable local filesystem. On Linux, `expected an expression` at `for (int j = ...)` may indicate missing C99 flags; use the explicit build commands above. If native compilation is unavailable, use portable. These are documented reproduction instructions, not new measured results.
 
 ## Choosing a Restoration Target
 
