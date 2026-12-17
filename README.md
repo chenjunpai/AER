@@ -2,7 +2,7 @@
 
 [Markdown 手册中文版](docs/AER-NC-4.0-CN.md) · [Markdown 手册英文版](docs/AER-NC-4.0-EN.md) · [复现实验](REPRODUCE.md) · [引用与发布](PUBLICATION.md)
 
-**最后更新时间　2026-12-17** · 文件修订 4 · [English](#aer-nc-400-en)
+**最后更新时间　2026-12-17** · [English](#aer-nc-400-en)
 
 本项目通过压缩 NetCDF 文件来减少磁盘占用，降低长期存储成本。
 
@@ -478,7 +478,7 @@ python -m aer_nc unpack "original.aer" "identical.nc"
 python -m aer_nc verify "original.aer" --against "identical.nc"
 ```
 
-#### 4. 120 GiB 验证范围
+#### 4. 大文件验证范围
 
 | 合成样本 | 变量逻辑容量 | 块数 | 索引页 | 峰值常驻内存 | 全量源数据比较 |
 |---|---:|---:|---:|---:|---|
@@ -548,7 +548,7 @@ python -m aer_nc verify upgraded.aer --against legacy/vectors/source.nc
 
 # AER-NC 4.0.0 EN
 
-**Last updated 2026-12-17** · Wire revision 4 · [中文](#aer-nc-400-cn)
+**Last updated 2026-12-17** · [中文](#aer-nc-400-cn)
 
 [Chinese Markdown Manual](docs/AER-NC-4.0-CN.md) · [English Markdown Manual](docs/AER-NC-4.0-EN.md) · [Reproducing Experiments](REPRODUCE.md) · [Citation and Publication](PUBLICATION.md)
 
