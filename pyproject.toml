@@ -4,13 +4,17 @@ build-backend="setuptools.build_meta"
 
 [project]
 name="aer-nc"
-version="4.0.0"
-description="AER-NC lossless scientific arrays and bytewise file archives"
+version="5.0.1"
+description="Lossless NetCDF array archives and byte-exact file preservation"
+authors=[{name="Junpai Chen"}]
+license={file="LICENSE"}
 readme="README.md"
 requires-python=">=3.10"
-dependencies=["numpy>=1.24","zstandard>=0.21"]
+dependencies=["numpy>=1.24","zstandard>=0.21","netCDF4>=1.6"]
 [project.optional-dependencies]
 xarray=["xarray>=2025.1","cftime>=1.6"]
+benchmark=["zarr>=3.1,<4","numcodecs>=0.16,<1","psutil>=5.9","matplotlib>=3.8"]
+docs=["reportlab>=4","fonttools>=4.50"]
 [project.scripts]
 aer-nc="aer_nc.core:cli"
 [project.entry-points."xarray.backends"]

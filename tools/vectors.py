@@ -14,7 +14,7 @@ from aer_nc.transform import compress
 from standalone import verify, decode
 
 def save(path, obj):
-    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False)+"\n")
+    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False)+"\n", newline="\n")
 
 def pivot_vectors(dest):
     rows = []

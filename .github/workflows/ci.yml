@@ -1,0 +1,52 @@
+name: Linux archive and packaging checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check distribution before local builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/reports"
+          if test -f SHA256SUMS; then
+            python tools/distribution.py check > "$RUNNER_TEMP/reports/distribution.json"
+          fi
+          git rev-parse HEAD > "$RUNNER_TEMP/reports/commit.txt"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/reports/run.txt"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y build-essential libnetcdf-dev
+          python -m pip install -U 'setuptools>=68' wheel
+          python -m pip install -e '.[benchmark,xarray]' pytest scipy
+          python -m pip freeze > "$RUNNER_TEMP/reports/dependencies.txt"
+      - name: Build and test
+        run: |
+          make check PYTHON=python CFLAGS='-std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -O3'
+          python -m pytest -q --junitxml="$RUNNER_TEMP/reports/tests.xml"
+          python tools/standalone.py vectors/joint.aer
+          python tools/vectors.py "$RUNNER_TEMP/vectors"
+          diff -qr vectors "$RUNNER_TEMP/vectors"
+      - name: Check real Zarr stores with a small local fixture
+        run: |
+          python tools/check_zarr_fill.py --output "$RUNNER_TEMP/reports/fill.json"
+          python tools/zarr_compare.py legacy/vectors/layers.nc --out "$RUNNER_TEMP/paired" --native-lib aer_nc/libaer.so --tile 128 --engines balanced --time-chunks 4 --repeat 3 --threads 1 --fail-fast
+          python tools/release_gate.py "$RUNNER_TEMP/paired/results.csv" --datasets legacy/vectors/layers.nc --no-v4 --engines balanced --tile 128 --time-chunks 4 --repeat 3 --output "$RUNNER_TEMP/reports/zarr.json"
+      - name: Rebuild twice and verify distribution
+        run: |
+          make dist PYTHON=python OUT="$RUNNER_TEMP/built"
+          cp "$RUNNER_TEMP/built/build-report.json" "$RUNNER_TEMP/reports/"
+          sha256sum "$RUNNER_TEMP/built/AER-NC-5.0.1.zip" > "$RUNNER_TEMP/reports/archive.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aer-nc-checks-${{ github.sha }}
+          path: ${{ runner.temp }}/reports/

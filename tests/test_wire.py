@@ -106,8 +106,12 @@ class Wire(unittest.TestCase):
             f = Path(td) / "groups.nc"
             a = f.with_suffix(".aer")
             fixture(f, 3)
+            from netCDF4 import Dataset
+            with Dataset(f, "a") as raw:
+                raw.variables["packed"].setncattr("stagger", "\x00")
             pack(f, a)
             with xr.open_dataset(a, engine=AERBackend) as ds:
+                self.assertEqual(ds.packed.attrs["stagger"], "")
                 self.assertTrue(np.isnan(ds.packed[0, 0, 0]))
                 self.assertAlmostEqual(
                     float(ds.packed[0, 0, 1]), 273.34999389648436, places=4

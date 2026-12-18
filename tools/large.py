@@ -3,11 +3,14 @@ import argparse
 import json
 import os
 from pathlib import Path
-import resource
 import struct
 import sys
 import tempfile
 import time
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from aer_nc import pack, Reader
 from aer_nc.core import digest
@@ -23,6 +26,30 @@ args=p.parse_args()
 n=args.mib*16
 if not 16 <= n < 2**31:
     p.error("invalid size")
+
+
+def allocated_bytes(path, stat):
+    if hasattr(stat, "st_blocks"):
+        return stat.st_blocks * 512
+    if os.name == "nt":
+        import ctypes as C
+        from ctypes import wintypes
+        high = wintypes.DWORD()
+        kernel = C.WinDLL("kernel32", use_last_error=True)
+        low = kernel.GetCompressedFileSizeW(wintypes.LPCWSTR(str(path)), C.byref(high))
+        if low == 0xFFFFFFFF and C.get_last_error():
+            raise C.WinError(C.get_last_error())
+        return (high.value << 32) + low
+    return None
+
+
+def peak_rss_kib():
+    if resource is not None:
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    import psutil
+    info = psutil.Process().memory_info()
+    return getattr(info, "peak_wset", info.wset) // 1024
+
 
 def put32(*v):
     return struct.pack(">%dI"%len(v),*v)
@@ -66,7 +93,8 @@ with tempfile.TemporaryDirectory(dir=args.dir) as folder:
     dst=Path(folder)/"large.aer"
     (hdf if args.nc4 else cdf2)(src)
     stat=src.stat()
-    print("input ready",stat.st_size,stat.st_blocks*512,file=sys.stderr,flush=True)
+    allocated = allocated_bytes(src, stat)
+    print("input ready",stat.st_size,allocated,file=sys.stderr,flush=True)
     start=time.monotonic()
     pack(src,dst,engine="stream",progress=args.progress)
     middle=time.monotonic()
@@ -83,9 +111,9 @@ with tempfile.TemporaryDirectory(dir=args.dir) as folder:
         r.verify(src)
         print(json.dumps(dict(format="NC4" if args.nc4 else "CDF-2",
              engine="stream",logical_bytes=n*65536,input_bytes=stat.st_size,
-             allocated_bytes=stat.st_blocks*512,input_sha256=r.doc["source_sha256"],
+             allocated_bytes=allocated,input_sha256=r.doc["source_sha256"],
              blocks=n,old_records_bytes=n*ROW.size,pages=r.index.pages,
              archive_bytes=dst.stat().st_size,archive_sha256=digest(dst),
              pack_s=round(middle-start,3),read_and_verify_against_s=round(time.monotonic()-middle,3),
-             peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+             peak_rss_kib=peak_rss_kib(),
              sampled_planes=tests,verified=True),indent=2))

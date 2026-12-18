@@ -1,12 +1,30 @@
+import atexit
 import ctypes as C
+import json
 import os
 from pathlib import Path
+import time
 
 import numpy as np
 
-lib = C.CDLL(
-    os.getenv("AER4_TILE_LIB") or os.getenv("AER3_TILE_LIB") or str(Path(__file__).resolve().with_name("libaer.so"))
-)
+from .native import library_names
+
+def load_native():
+    explicit = os.getenv("AER4_TILE_LIB") or os.getenv("AER3_TILE_LIB")
+    names = [explicit] if explicit else [
+        str(Path(__file__).resolve().with_name(name))
+        for name in library_names()
+    ]
+    errors = []
+    for name in names:
+        try:
+            return C.CDLL(name)
+        except OSError as exc:
+            errors.append(str(exc))
+    raise OSError("unable to load the AER revision-4 native library: " + "; ".join(errors[-2:]))
+
+
+lib = load_native()
 if not hasattr(lib, "aer_revision") or lib.aer_revision() != 4:
     raise OSError("rebuild libaer for revision 4")
 P, U, S = C.c_void_p, C.c_uint, C.c_size_t
@@ -20,6 +38,59 @@ lib.aer_fast.restype = S
 
 lib.aer_try.argtypes = [P, U, U, P, S, C.c_int, P, P]
 lib.aer_try.restype = S
+
+
+# Experimental policy controls are process-local and never affect the wire
+# format.  The measured gated policy is the default; "on" and "off" remain
+# available for exact A/B/C ablation.  Fine-grained events are emitted only for
+# dedicated statistics runs, not normal benchmark processes.
+_SEARCH_MODE = os.getenv("AER_EXTRA_SEARCH", "gated")
+if _SEARCH_MODE not in ("on", "off", "gated"):
+    raise ValueError("AER_EXTRA_SEARCH must be on, off or gated")
+_SEARCH_STATS_PATH = os.getenv("AER_SEARCH_STATS")
+_SEARCH_EVENTS = []
+
+
+def _flush_search_stats():
+    if _SEARCH_STATS_PATH:
+        path = Path(_SEARCH_STATS_PATH)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"mode": _SEARCH_MODE, "events": _SEARCH_EVENTS}, indent=2) + "\n",
+                        encoding="utf-8")
+
+
+if _SEARCH_STATS_PATH:
+    atexit.register(_flush_search_stats)
+
+
+def _extra_search_gate(a, best):
+    """Use the existing best length; do not scan the tile a second time.
+
+    Measured R2 ablation on WRF, ERA5 pressure and one GOES input retained
+    99.994% of candidate payload savings while calling the C search for only
+    25.04% of eligible tiles.  Rare non-pivot small modes are always tried.
+    """
+    return best[0] <= 10 or 20 * len(best) > 7 * (1 + 4 * a.size)
+
+
+def _search_event(a, best, fast_bytes, seconds):
+    if not _SEARCH_STATS_PATH:
+        return
+    step = max(1, int(np.ceil(np.sqrt(a.size / 64))))
+    sample = a[::step, ::step]
+    horizontal = np.count_nonzero(sample[:, 1:] == sample[:, :-1])
+    vertical = np.count_nonzero(sample[1:, :] == sample[:-1, :])
+    equal = int(horizontal + vertical)
+    total = int(sample[:, 1:].size + sample[1:, :].size)
+    _SEARCH_EVENTS.append({
+        "height": a.shape[0], "width": a.shape[1], "best_mode": int(best[0]),
+        "best_bytes": len(best), "fast_bytes": int(fast_bytes),
+        "winner": bool(fast_bytes and fast_bytes < len(best)),
+        "saved_bytes": max(0, len(best) - int(fast_bytes)),
+        "search_seconds": seconds, "raw_ratio": len(best) / (1 + 4 * a.size),
+        "sample_size": int(sample.size), "sample_equal_fraction": equal / total if total else 1.0,
+        "sample_unique": int(np.unique(sample).size),
+    })
 
 
 def fit(a):
@@ -44,7 +115,7 @@ def fit(a):
     return np.clip(np.rint(np.r_[1 - c.sum(), c] * 1024), -32768, 32767).astype("<i2")
 
 
-def wide_fit(a, mode, ref):
+def wide_fit(a, mode, ref, sample=False):
     r = 3 if mode % 2 else 4
     v = a.view("i4").astype("f8")
     h, w = v.shape
@@ -54,6 +125,13 @@ def wide_fit(a, mode, ref):
         return u[r + y : end + y, r + x : w - r + x]
 
     base = crop(v, 0, -1)
+    if sample:
+        # Deterministic two-dimensional subsampling; full tile is still encoded.
+        step = max(1, int(np.ceil(np.sqrt(base.size / 2048))))
+        full_crop = crop
+        def crop(u, y, x):
+            return full_crop(u, y, x)[::step, ::step]
+        base = crop(v, 0, -1)
     # Preallocate the design matrix once. Each subtraction writes a row
     # directly instead of allocating one temporary array per neighbour.
     points = [(0, -j) for j in range(2, r + 1)]
@@ -81,7 +159,7 @@ def encode(a, engine="aer", ref=None):
         raise ValueError("tile size")
     cap = 1 + a.nbytes
     b, t = C.create_string_buffer(cap), C.create_string_buffer(cap)
-    quick = engine == "fast" and min(w, h) >= 16
+    quick = engine in ("fast", "balanced") and min(w, h) >= 16
     if quick:
         best = b"\0" + a.astype("<u4", copy=False).tobytes()
     else:
@@ -106,7 +184,7 @@ def encode(a, engine="aer", ref=None):
             raise ValueError("reference size")
     for mode in modes:
         if mode >= 11:
-            par = wide_fit(a, mode, ref)
+            par = wide_fit(a, mode, ref, sample=engine == "balanced")
         elif mode >= 9:
             par = fit(a)
         else:
@@ -124,11 +202,21 @@ def encode(a, engine="aer", ref=None):
         if n:
             best = t.raw[:n]
     # Probe only the best fitted predictor. Same taps, shorter prefix near k=c.
-    if engine in ("aer", "fast") and 7 <= best[0] <= 14:
+    if engine in ("aer", "fast", "balanced") and 7 <= best[0] <= 14:
         n = lib.aer_try(a.ctypes.data, w, h, t, len(best)-1, best[0]+16, best[5:],
                         None if ref is None else ref.ctypes.data)
         if n:
             best = t.raw[:n]
+    if quick and (_SEARCH_MODE == "on" or (_SEARCH_MODE == "gated" and _extra_search_gate(a, best))):
+        # Retain the established fitted/pivot candidates and optionally add the
+        # sampled C search.  The policy selects candidates only; every result
+        # is decoded and checked by the unchanged archive validation path.
+        started = time.perf_counter() if _SEARCH_STATS_PATH else 0.0
+        n = lib.aer_fast(a.ctypes.data, w, h, b, t, cap)
+        if _SEARCH_STATS_PATH:
+            _search_event(a, best, n, time.perf_counter() - started)
+        if n and n < len(best):
+            best = b.raw[:n]
     return best
 
 

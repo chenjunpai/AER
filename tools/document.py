@@ -1,85 +1,266 @@
-"""Generate one page per chapter using Pandoc, PyMuPDF and Noto Sans CJK SC."""
-from pathlib import Path
-import subprocess
+"""Render the bilingual Markdown specifications as deterministic, paginated PDFs."""
+from __future__ import annotations
+
+import argparse
+import html
+import os
 import re
-import tempfile
-import pymupdf as pdf
-from fontTools.ttLib import TTFont
-from fontTools import subset
+from pathlib import Path
 
-CSS="""
-@font-face{font-family:Noto;src:url(Regular.otf)}
-@font-face{font-family:Noto;src:url(Bold.otf);font-weight:bold}
-@font-face{font-family:Mono;src:url(Mono.ttf)}
-body{margin:0;color:#153341;font-family:Noto,sans-serif;font-size:11pt;line-height:1.58}
-h1,h2,h3{font-family:Noto,sans-serif;font-weight:bold;line-height:1.3;margin:0}
-h1{font-size:45pt;color:white;margin:34pt 0 10pt}
-h2{font-size:22pt;color:#113849;margin:0 0 17pt}
-h3{font-size:13.6pt;margin:14pt 0 6pt;color:#03736a}
-p{margin:0 0 9pt}
-table{border-collapse:collapse;width:100%;font-size:9.7pt;margin:9pt 0 13pt;line-height:1.45}
-th,td{padding:4pt 5pt;text-align:left;border-bottom:.6pt solid #c4dcd9;vertical-align:top}
-th{background-color:#164759;color:#ffffff;font-weight:bold}
-td{background-color:#f2f7f7}
-pre,code{font-family:Mono,monospace;font-size:9.5pt;color:#005957;line-height:1.37}
-pre{background-color:#e9f5f3;padding:9pt;margin:9pt 0}
-a{color:#00746d}
-blockquote{margin:12pt 0;padding:7pt 9pt 1pt;border-left:2pt solid #df9345;background-color:#fff5e9}
-li{margin-bottom:5pt}ul,ol{padding-left:17pt}
-"""
-cover="""
-body{color:#dcf2f0;font-size:11pt}
-strong{color:#fff;font-size:19pt}
-h3{color:#75dac4;margin:18pt 0 9pt}
-td,th{background-color:#133f51;color:#f2faf8;border-bottom:.5pt solid #436878}
-th{color:#88e0d0}
-blockquote{color:#ffcc8b;background-color:#103546;margin:13pt 0 22pt}
-"""
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    BaseDocTemplate,
+    CondPageBreak,
+    Frame,
+    PageTemplate,
+    Paragraph,
+    Preformatted,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
-def edition(fonts,lang):
-    stem="docs/AER-NC-4.0-"+lang
-    parts=re.split(r'(?m)(?=^## )',Path(stem+'.md').read_text())
-    doc=pdf.open()
-    toc=[]
-    for i,part in enumerate(parts):
-        page=doc.new_page(width=595.28,height=841.89)
-        body=subprocess.check_output(["pandoc","-f","gfm","-t","html","--no-highlight","--wrap=none"],input=part.encode()).decode()
-        body=re.sub(r'<colgroup>.*?</colgroup>','',body,flags=re.S)
-        body=re.sub(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+',lambda m:'<sup>'+m[0].translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹","0123456789"))+'</sup>',body)
-        body=body.replace('₂','<sub>2</sub>')
-        toc.append([1,part.splitlines()[0].lstrip('# '),i+1])
-        ink=pdf.utils.getColor('white') if not i else (0.074,0.30,0.33)
-        line=(.24,.45,.48) if not i else (.68,.81,.8)
-        if i==0:
-            page.draw_rect(page.rect,color=None,fill=(.063,.208,.275))
-            page.draw_rect((0,0,595.28,10),color=None,fill=(.21,.78,.67))
-        for y in (46,796):
-            page.draw_line((49,y),(546,y),width=.55,color=line)
-        page.insert_text((49,36),'AER-NC     /     BINARY FORMAT SPECIFICATION',fontsize=9,fontname="hebo",color=ink)
-        page.insert_text((481,36),'REV. 04    /    '+lang,fontsize=8.5,fontname="hebo",color=ink)
-        page.insert_text((49,814),'AER-NC 4.0     /     2026-12-16',fontsize=8.5,fontname="hebo",color=ink)
-        page.insert_text((511,814),f'{i+1:02}  /  {len(parts):02}',fontsize=8.5,fontname="hebo",color=ink)
-        spare,scale=page.insert_htmlbox((49,65,546,779),body,css=CSS+('' if i else cover),archive=fonts)
-        print(lang,i+1,round(spare,1),round(scale,3))
-        if scale<.73 or spare<0:
-            raise ValueError("layout")
-    doc.set_toc(toc)
-    doc.set_metadata({"title":"AER-NC 4.0 · "+("分层科学数组无损归档二进制规范" if lang=="CN" else "Binary Format Specification"),"subject":"Wire revision 4"})
+NAVY = colors.HexColor("#17384f")
+TEAL = colors.HexColor("#176b68")
+TEXT = colors.HexColor("#26343d")
+MUTED = colors.HexColor("#65727b")
+RULE = colors.HexColor("#9dabb3")
+PALE = colors.HexColor("#f3f6f7")
+LINK = re.compile(r"\[([^]]+)\]\((https?://[^)]+)\)")
+TOKEN = re.compile(r"(\[[^]]+\]\(https?://[^)]+\)|\*\*[^*]+\*\*|`[^`]+`)")
+SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+SUBSCRIPT = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 
-    doc.save(stem+".pdf",garbage=4,deflate=True)
-    doc.close()
 
-with tempfile.TemporaryDirectory(dir=".") as d:
-    for weight in ("Regular","Bold"):
-        font=TTFont("/usr/share/fonts/opentype/noto/NotoSansCJK-"+weight+".ttc",fontNumber=2)
-        chars="".join(p.read_text() for p in Path("docs").glob("*.md"))+"•‘’“”–—"
-        opts=subset.Options()
-        opts.retain_gids=True
-        sub=subset.Subsetter(options=opts)
-        sub.populate(text=chars+"".join(map(chr,range(32,127))))
-        sub.subset(font)
-        font.save(Path(d)/(weight+".otf"))
-    (Path(d)/"Mono.ttf").write_bytes(Path('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf').read_bytes())
-    archive=pdf.Archive(d)
-    for lang in ("CN","EN"):
-        edition(archive,lang)
+def escaped(text: str) -> str:
+    value = html.escape(text)
+    value = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda match: f"<super>{match.group().translate(SUPERSCRIPT)}</super>", value)
+    return re.sub(r"[₀₁₂₃₄₅₆₇₈₉]+", lambda match: f"<sub>{match.group().translate(SUBSCRIPT)}</sub>", value)
+
+
+def display_width(text: str) -> int:
+    return sum(2 if ord(char) > 255 else 1 for char in re.sub(r"[`*\[\]]", "", text))
+
+
+def inline(text: str) -> str:
+    """Convert the small inline-Markdown subset used by the specifications."""
+    output = []
+    for part in TOKEN.split(text):
+        if not part:
+            continue
+        link = LINK.fullmatch(part)
+        if link:
+            label, url = link.groups()
+            output.append(f'<link href="{html.escape(url, quote=True)}" color="#176b68">{escaped(label)}</link>')
+        elif part.startswith("**") and part.endswith("**"):
+            output.append(f"<b>{escaped(part[2:-2])}</b>")
+        elif part.startswith("`") and part.endswith("`"):
+            output.append(f'<font color="#17384f">{escaped(part[1:-1])}</font>')
+        else:
+            output.append(escaped(part))
+    return "".join(output)
+
+
+def styles_for(chinese: bool):
+    base = getSampleStyleSheet()
+    wrap = "CJK" if chinese else None
+    return {
+        "title": ParagraphStyle("SpecTitle", parent=base["Title"], fontName="AerBold", fontSize=25,
+                                leading=33, textColor=NAVY, alignment=TA_CENTER, spaceAfter=8 * mm),
+        "subtitle": ParagraphStyle("SpecSubtitle", parent=base["Normal"], fontName="AerBold", fontSize=15,
+                                   leading=22, textColor=TEAL, alignment=TA_CENTER, wordWrap=wrap, spaceAfter=5 * mm),
+        "h2": ParagraphStyle("SpecH2", parent=base["Heading2"], fontName="AerBold", fontSize=16,
+                             leading=22, textColor=NAVY, wordWrap=wrap, spaceBefore=3 * mm,
+                             spaceAfter=4 * mm, keepWithNext=True),
+        "h3": ParagraphStyle("SpecH3", parent=base["Heading3"], fontName="AerBold", fontSize=11.5,
+                             leading=17, textColor=TEAL, wordWrap=wrap, spaceBefore=4 * mm,
+                             spaceAfter=2 * mm, keepWithNext=True),
+        "body": ParagraphStyle("SpecBody", parent=base["BodyText"], fontName="Aer", fontSize=9.6,
+                               leading=15.3, textColor=TEXT, wordWrap=wrap, spaceAfter=2.7 * mm,
+                               allowWidows=0, allowOrphans=0),
+        "bullet": ParagraphStyle("SpecBullet", parent=base["BodyText"], fontName="Aer", fontSize=9.6,
+                                 leading=15.3, textColor=TEXT, wordWrap=wrap, leftIndent=6 * mm,
+                                 firstLineIndent=-4 * mm, spaceAfter=1.8 * mm),
+        "quote": ParagraphStyle("SpecQuote", parent=base["BodyText"], fontName="Aer", fontSize=9.2,
+                                leading=14.5, textColor=TEXT, wordWrap=wrap, leftIndent=5 * mm,
+                                rightIndent=3 * mm, borderColor=TEAL, borderWidth=0,
+                                borderPadding=6, backColor=PALE, spaceBefore=2 * mm, spaceAfter=3 * mm),
+        "table": ParagraphStyle("SpecTable", parent=base["BodyText"], fontName="Aer", fontSize=8.1,
+                                leading=11.2, textColor=TEXT, wordWrap=wrap),
+        "table_head": ParagraphStyle("SpecTableHead", parent=base["BodyText"], fontName="AerBold", fontSize=8.1,
+                                     leading=11.2, textColor=TEXT, wordWrap=wrap),
+        "code": ParagraphStyle("SpecCode", parent=base["Code"], fontName="Aer", fontSize=7.9,
+                               leading=11.2, textColor=TEXT, backColor=PALE, leftIndent=3 * mm,
+                               rightIndent=3 * mm, borderPadding=6, spaceBefore=2 * mm, spaceAfter=3 * mm),
+        "caption": ParagraphStyle("SpecCaption", parent=base["BodyText"], fontName="Aer", fontSize=8.5,
+                                  leading=12, textColor=MUTED, alignment=TA_CENTER, wordWrap=wrap,
+                                  spaceAfter=4 * mm),
+    }
+
+
+def table_flowable(rows, styles, available_width):
+    columns = len(rows[0])
+    separators = rows[1]
+    data_rows = [rows[0], *rows[2:]]
+    aligns = ["RIGHT" if sep.endswith(":") else "LEFT" for sep in separators]
+    weights = []
+    for column in range(columns):
+        longest = max(display_width(row[column]) for row in data_rows)
+        numeric = aligns[column] == "RIGHT"
+        weights.append(min(max(longest, 5), 16 if numeric else 40))
+    widths = [available_width * weight / sum(weights) for weight in weights]
+    minimum = min(25 * mm, available_width / columns)
+    widths = [max(minimum, width) for width in widths]
+    widths = [width * available_width / sum(widths) for width in widths]
+    cooked = []
+    for r, row in enumerate(data_rows):
+        style = styles["table_head"] if r == 0 else styles["table"]
+        cooked.append([Paragraph(inline(cell), style) for cell in row])
+    commands = [
+        ("LINEABOVE", (0, 0), (-1, 0), 1.2, NAVY),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.65, RULE),
+        ("LINEBELOW", (0, -1), (-1, -1), 1.2, NAVY),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+    commands += [("ALIGN", (column, 1), (column, -1), align) for column, align in enumerate(aligns)]
+    table = Table(cooked, colWidths=widths, repeatRows=1, hAlign="LEFT")
+    table.setStyle(TableStyle(commands))
+    return table
+
+
+def markdown_story(text: str, styles, available_width: float):
+    lines = text.splitlines()
+    story = []
+    index = 0
+    chapter = 0
+    title_seen = False
+    while index < len(lines):
+        raw = lines[index]
+        line = raw.strip()
+        if not line:
+            index += 1
+            continue
+        if line.startswith("```"):
+            code = []
+            index += 1
+            while index < len(lines) and not lines[index].strip().startswith("```"):
+                code.append(lines[index])
+                index += 1
+            index += 1
+            story.append(Preformatted("\n".join(code), styles["code"], maxLineLength=110))
+            continue
+        if line.startswith("|") and index + 1 < len(lines) and re.fullmatch(r"\|(?:\s*:?-+:?\s*\|)+", lines[index + 1].strip()):
+            rows = []
+            while index < len(lines) and lines[index].strip().startswith("|"):
+                rows.append([cell.strip() for cell in lines[index].strip().strip("|").split("|")])
+                index += 1
+            if any(len(row) != len(rows[0]) for row in rows):
+                raise ValueError("inconsistent Markdown table")
+            story.extend([table_flowable(rows, styles, available_width), Spacer(1, 3 * mm)])
+            continue
+        heading = re.match(r"^(#{1,3})\s+(.+)$", line)
+        if heading:
+            level, label = len(heading.group(1)), heading.group(2)
+            if level == 1 and not title_seen:
+                story.append(Paragraph(inline(label), styles["title"]))
+                title_seen = True
+            elif level == 2:
+                if chapter:
+                    story.append(CondPageBreak(55 * mm))
+                story.append(Paragraph(inline(label), styles["h2"]))
+                chapter += 1
+            elif level == 3:
+                story.append(Paragraph(inline(label), styles["h3"]))
+            else:
+                story.append(Paragraph(inline(label), styles["subtitle"]))
+            index += 1
+            continue
+        if line.startswith(">"):
+            story.append(Paragraph(inline(line[1:].strip()), styles["quote"]))
+        elif re.match(r"^-\s+", line):
+            story.append(Paragraph("• " + inline(re.sub(r"^-\s+", "", line)), styles["bullet"]))
+        elif re.match(r"^\d+\.\s+", line):
+            match = re.match(r"^(\d+\.)\s+(.+)$", line)
+            story.append(Paragraph(f"{match.group(1)} {inline(match.group(2))}", styles["bullet"]))
+        else:
+            # The source uses one logical paragraph per line. Adjacent plain lines
+            # are joined only when Markdown itself continues the same paragraph.
+            paragraph = line
+            while index + 1 < len(lines):
+                nxt = lines[index + 1].strip()
+                if not nxt or nxt.startswith(("#", "|", ">", "```", "- ")) or re.match(r"^\d+\.\s+", nxt):
+                    break
+                paragraph += " " + nxt
+                index += 1
+            style = styles["subtitle"] if title_seen and not chapter and len(story) < 3 else styles["body"]
+            story.append(Paragraph(inline(paragraph), style))
+        index += 1
+    return story
+
+
+def render(source: Path, output: Path, chinese: bool, font_regular=None, font_bold=None):
+    regular = font_regular or os.environ.get("AER_CJK_FONT_REGULAR") or os.environ.get("DAIMON_CJK_FONT_REGULAR")
+    bold = font_bold or os.environ.get("AER_CJK_FONT_BOLD") or os.environ.get("DAIMON_CJK_FONT_BOLD")
+    for name, path in (("Aer", regular), ("AerBold", bold)):
+        if not path:
+            raise RuntimeError("provide --font-regular/--font-bold or set AER_CJK_FONT_REGULAR/AER_CJK_FONT_BOLD")
+        if name not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont(name, path))
+    pdfmetrics.registerFontFamily("Aer", normal="Aer", bold="AerBold", italic="Aer", boldItalic="AerBold")
+    styles = styles_for(chinese)
+    width, height = A4
+    left = right = 23 * mm
+    top, bottom = 23 * mm, 21 * mm
+    output.parent.mkdir(parents=True, exist_ok=True)
+    doc = BaseDocTemplate(str(output), pagesize=A4, leftMargin=left, rightMargin=right,
+                          topMargin=top, bottomMargin=bottom, title=f"AER-NC 4.0 — {source.stem}",
+                          author="Junpai Chen", subject="Wire revision 4 binary format specification",
+                          creator="AER-NC tools/document.py", invariant=1)
+    frame = Frame(left, bottom, width - left - right, height - top - bottom, id="body",
+                  leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+
+    def decorate(canvas, document):
+        canvas.saveState()
+        canvas.setStrokeColor(RULE)
+        canvas.setLineWidth(0.45)
+        canvas.line(left, height - 15 * mm, width - right, height - 15 * mm)
+        canvas.line(left, 14 * mm, width - right, 14 * mm)
+        canvas.setFillColor(MUTED)
+        canvas.setFont("Aer", 8)
+        canvas.drawString(left, height - 12 * mm, "AER-NC  /  BINARY FORMAT SPECIFICATION")
+        canvas.drawRightString(width - right, height - 12 * mm, "WIRE REVISION 4  /  SOFTWARE 5.0.1")
+        canvas.drawString(left, 9 * mm, "2026-12-17")
+        canvas.drawRightString(width - right, 9 * mm, f"PAGE {document.page}")
+        canvas.restoreState()
+
+    doc.addPageTemplates([PageTemplate(id="spec", frames=[frame], onPage=decorate)])
+    story = markdown_story(source.read_text(encoding="utf-8"), styles, frame.width)
+    doc.build(story)
+    print(f"Rendered {source.name} -> {output.name}: {output.stat().st_size} bytes")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=Path("docs"))
+    parser.add_argument("--font-regular", help="TrueType font with full specification glyph coverage")
+    parser.add_argument("--font-bold", help="bold TrueType font with full specification glyph coverage")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    for language in ("CN", "EN"):
+        source = root / "docs" / f"AER-NC-4.0-{language}.md"
+        render(source, args.output_dir / f"AER-NC-4.0-{language}.pdf", language == "CN",
+               args.font_regular, args.font_bold)
+
+
+if __name__ == "__main__":
+    main()

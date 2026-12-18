@@ -4,7 +4,7 @@
 
 Binary Format Specification · English edition
 
-> 2026-12-16　/　Wire revision 4　/　Reference software 4.0.0
+> 2026-12-17　/　Wire revision 4　/　Reference software 5.0.1
 
 ### Abstract
 
@@ -475,4 +475,10 @@ Bellard’s [NNCP](https://bellard.org/nncp/) reports program size alongside com
 
 The scientific mapping follows the [NetCDF model](https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html). [CF conventions](https://cfconventions.org/Data/cf-conventions/cf-conventions-1.12/cf-conventions.html) guide downstream interpretation. The base definitions are [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648), [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878), [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4) and [IEEE 754-2019](https://doi.org/10.1109/IEEESTD.2019.8766229).
 
-Suggested citation — AER-NC 4.0, Lossless Scientific Array Archives, Binary Format Specification, wire revision 4, reference software 4.0.0, 2026-12-16. Project specification without external certification or peer review.
+Suggested citation — AER-NC, Lossless Scientific Array Archives, Binary Format Specification, wire revision 4, reference software 5.0.1, 2026-12-17. Project specification without external certification or peer review.
+
+### A.4 Non-normative encoder choices in 5.0.1
+
+Software 5.0.1 writes revision 4. Balanced uses the fast candidate set and a deterministic two-dimensional subsample for wide fitting. All residuals are encoded and the reconstruction is checked. Fast and balanced may run an additional sampled search in C. Let B denote the best payload length in bytes and N the number of atoms in the tile. The default policy runs this search if the best mode number is at most 10 or 20 × B > 7 × (1 + 4 × N). It keeps the shorter actual encoding. Ablations can set AER_EXTRA_SEARCH to on, off or gated. Decoders only interpret the selected mode.
+
+The benchmark uses a custom aer_nc_schema JSON mapping for typed metadata in Zarr. Both implementations read the same derived NetCDF for fixed-width comparisons. The manifest records the original and derived digests separately. This experimental mapping is outside the archive syntax. See RESULTS.md.
