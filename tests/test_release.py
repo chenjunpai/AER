@@ -208,6 +208,12 @@ class Release(unittest.TestCase):
             ]:
                 b = choose(a, t, (32, 32), None, "aer")
                 self.assertEqual(invert(b, len(a), t, (32, 32)), a)
+    def test_extreme_finite_float_fallback(self):
+        a = np.zeros((8, 8), dtype="<f8")
+        a[0, 0] = -np.finfo("f8").max
+        a[-1, -1] = np.finfo("f8").max
+        b = choose(a.tobytes(), 6, a.shape, None, "portable")
+        self.assertEqual(invert(b, a.nbytes, 6, a.shape), a.tobytes())
 
 
 if __name__ == "__main__":

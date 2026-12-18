@@ -4,10 +4,11 @@ import warnings
 
 # Tuple positions are the two numeric codes in the archive header.
 MODES = ("compact", "bytewise")
-LABELS = ("体积模式", "精确模型")
+LABELS = ("体积模式", "精确模式")
 PROFILES = ("science", "exact")
 WIRE = dict(zip(MODES, PROFILES))
 LOCALIZED = dict(zip(LABELS, MODES))
+LOCALIZED["精确模型"] = "bytewise"  # original 4.x spelling
 LEGACY = dict(zip(PROFILES, MODES))
 
 
@@ -21,5 +22,5 @@ def normalize_mode(value):
         return new
     value = LOCALIZED.get(value, value)
     if value not in MODES:
-        raise ValueError("expected compact (体积模式) or bytewise (精确模型)")
+        raise ValueError("expected compact (体积模式) or bytewise (精确模式)")
     return value

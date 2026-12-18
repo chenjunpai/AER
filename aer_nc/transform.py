@@ -65,7 +65,12 @@ def lattice(a):
     span = v.max() - low
     if not span:
         return old
-    hi = math.ceil(math.log2(span))
+    if not np.isfinite(span):
+        return None
+    try:
+        hi = math.ceil(math.log2(span))
+    except (OverflowError, ValueError):
+        return None
     if old and old[1] >= hi - 16:
         return old
     diff = v - low
@@ -160,7 +165,7 @@ def choose(raw, t, shape, previous, engine, masked=True, delta_only=False, grid=
             v = q - p
         else:
             v = q
-        if engine == "fast":
+        if engine in ("fast", "balanced"):
             from .codec import encode
 
             offer(

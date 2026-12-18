@@ -1,4 +1,4 @@
-"""AER-NC 4.0.0. Lossless scientific data or the original file bytes. See README.md."""
+"""AER-NC. Lossless scientific data or the original file bytes. See README.md."""
 
 import argparse
 import hashlib
@@ -14,9 +14,11 @@ from pathlib import Path
 import numpy as np
 import zstandard as zs
 
+from ._version import __version__
 from . import ncbridge as nc
 from .modes import MODES, PROFILES, WIRE, normalize_mode
 from .ncbridge import need
+from .native import library_names
 from .transform import LIMIT, choose, compress, invert, zread
 from .validation import manifest_check, parse, record, typesize
 
@@ -92,7 +94,7 @@ def fresh(out):
 
 
 RECORD = {2: struct.Struct("<IIB32s32s"), 3: struct.Struct("<IIB32s32sH")}
-ENGINES = ("aer", "portable", "auto", "fast", "stream", "v2", "lattice", "plain")
+ENGINES = ("aer", "portable", "auto", "fast", "balanced", "stream", "v2", "lattice", "plain")
 
 
 def directory(doc, offset, revision=3):
@@ -201,7 +203,9 @@ def pack(src, target, mode="compact", engine="auto", tile=128, refs="auto",
     need(engine in ENGINES and tile in (32, 64, 128, 256, 512))
     if engine == "auto":
         engine = ("aer" if os.getenv("AER4_TILE_LIB") or os.getenv("AER3_TILE_LIB")
-                  or Path(__file__).with_name("libaer.so").is_file() else "portable")
+                  or any(Path(__file__).with_name(name).is_file()
+                         for name in library_names())
+                  else "portable")
     if mode == "compact" and engine not in ("portable", "stream"):
         try:
             from . import codec
@@ -627,8 +631,8 @@ def to_aer(ds, target, *, engine="auto", tile=128, refs="auto", **netcdf_options
 
 
 def main():
-    p = argparse.ArgumentParser(prog="aer-nc", description="AER-NC 4.0.0 · NetCDF lossless archive")
-    p.add_argument("--version", action="version", version="AER-NC 4.0.0")
+    p = argparse.ArgumentParser(prog="aer-nc", description=f"AER-NC {__version__} · NetCDF lossless archive")
+    p.add_argument("--version", action="version", version=f"AER-NC {__version__}")
     cmd = p.add_subparsers(dest="action", required=True)
     for action in ("pack", "unpack", "verify", "info", "extract", "migrate", "plan"):
         q = cmd.add_parser(action)
@@ -644,12 +648,14 @@ def main():
             q.add_argument(
                 "--mode", type=normalize_mode, choices=MODES, default="compact",
                 help="compact (体积模式, default) preserves NetCDF stored values and metadata. "
-                     "bytewise (精确模型) restores every source byte. Chinese names also accepted.",
+                     "bytewise (精确模式) restores every source byte. Chinese names also accepted.",
             )
             q.add_argument("--check", choices=("stream","export"), default="stream",
                            help="verify stream or additionally round-trip through a new NetCDF file")
             q.add_argument("--progress", type=int, default=0, metavar="BLOCKS")
-            q.add_argument("--engine", choices=ENGINES, default="auto")
+            q.add_argument("--engine", choices=ENGINES, default="auto",
+                           help="auto uses aer with a native library, otherwise portable. "
+                                "balanced uses sampled fitting with the native library.")
             q.add_argument(
                 "--tile", type=int, choices=[32, 64, 128, 256, 512], default=128
             )

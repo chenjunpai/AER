@@ -1,5 +1,16 @@
 __pycache__/
 *.so
+*.dylib
+*.dll
+*.lib
+*.pdb
 *.pyc
 *.egg-info/
 build/
+.pytest_cache/
+.venv/
+*.o
+*.obj
+*.pyd
+demo-linux/
+demo-win/

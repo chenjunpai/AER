@@ -6,7 +6,9 @@ import ctypes.util
 import math
 import os
 import struct
+import sys
 from contextlib import contextmanager
+from pathlib import Path
 
 import numpy as np
 
@@ -34,14 +36,52 @@ def need(x, msg="invalid input"):
         raise ValueError(msg)
 
 
+def netcdf_candidates():
+    """Return trusted NetCDF-C locations without loading arbitrary DLL directories."""
+    explicit = os.getenv("AER_NETCDF_LIB")
+    if explicit:
+        return [explicit]
+    candidates = [C.util.find_library("netcdf")]
+    roots = []
+    try:
+        import netCDF4
+    except ImportError:
+        pass
+    else:
+        package = Path(netCDF4.__file__).resolve().parent
+        roots.extend((package, package / ".libs", package.parent / "netCDF4.libs"))
+    roots.extend((Path(sys.prefix) / "lib", Path(sys.prefix) / "Library" / "bin"))
+    # Auditwheel gives bundled libraries names such as libnetcdf-<hash>.so.22.
+    patterns = ("*netcdf*.dll", "libnetcdf*.so*", "libnetcdf*.dylib")
+    for root in roots:
+        if root.is_dir():
+            for pattern in patterns:
+                candidates.extend(str(path) for path in sorted(root.glob(pattern)))
+    return list(dict.fromkeys(path for path in candidates if path))
+
+
+def load_netcdf():
+    errors = []
+    for path in netcdf_candidates():
+        try:
+            lib = C.CDLL(path)
+            lib.nc_open
+        except (OSError, AttributeError) as exc:
+            errors.append(f"{path}: {exc}")
+            continue
+        lib.nc_strerror.restype = C.c_char_p
+        return lib
+    detail = "; ".join(errors[-3:])
+    raise RuntimeError(
+        "Install NetCDF-C or netCDF4, or set AER_NETCDF_LIB"
+        + (f" (last loader errors: {detail})" if detail else "")
+    )
+
+
 def call(key, *args):
     global LIB
     if LIB is None:
-        path = os.getenv("AER_NETCDF_LIB") or C.util.find_library("netcdf")
-        if not path:
-            raise RuntimeError("Install NetCDF-C or set AER_NETCDF_LIB")
-        LIB = C.CDLL(path)
-        LIB.nc_strerror.restype = C.c_char_p
+        LIB = load_netcdf()
     r = getattr(LIB, "nc_" + key)(*args)
     if r:
         raise ValueError(key + ": " + LIB.nc_strerror(r).decode(errors="replace"))

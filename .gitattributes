@@ -1,2 +1,10 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+* text=auto eol=lf
+*.aer binary
+*.nc binary
+*.pdf binary
+*.pyz binary
+*.whl binary
+*.gz binary
+*.zip binary
+*.png binary
+*.patch -text

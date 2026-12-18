@@ -2,5 +2,5 @@
 
 from .core import Reader, pack, to_aer, migrate, plan
 
-__version__ = "4.0.0"
+from ._version import __version__
 __all__ = ["Reader", "pack", "migrate", "plan", "to_aer"]

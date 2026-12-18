@@ -1,13 +1,18 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 import numpy as np
 from aer_nc import Reader, pack, migrate, plan, codec, reference
 from aer_nc.core import digest
 from aer_nc import ncbridge as nc
+from aer_nc.native import library_names
 from aer_nc.pages import HEADER, ROW, ENTRY, Writer, CAP, count
 from aer_nc.transform import invert, compress, zread
 from aer_nc.words import offer_word
@@ -139,6 +144,30 @@ class RevisionFour(unittest.TestCase):
                 r.block(1024)
             with self.assertRaisesRegex(ValueError,"depth"):
                 r.verify()
+
+    def test_native_library_platform_names(self):
+        with mock.patch("aer_nc.native.os.name","nt"):
+            self.assertEqual(library_names(),("libaer.dll","aer.dll"))
+        with mock.patch("aer_nc.native.os.name","posix"), \
+                mock.patch("aer_nc.native.sys.platform","darwin"):
+            self.assertEqual(library_names(),("libaer.dylib",))
+        with mock.patch("aer_nc.native.os.name","posix"), \
+                mock.patch("aer_nc.native.sys.platform","linux"):
+            self.assertEqual(library_names(),("libaer.so",))
+
+    def test_auditwheel_netcdf_discovery(self):
+        package=self.folder/"site-packages"/"netCDF4"
+        bundled=self.folder/"site-packages"/"netCDF4.libs"
+        package.mkdir(parents=True)
+        bundled.mkdir()
+        module=package/"_netCDF4.abi3.so"
+        library=bundled/"libnetcdf-3622e713.so.22"
+        module.touch()
+        library.touch()
+        fake=types.SimpleNamespace(__file__=str(module))
+        with mock.patch.dict(sys.modules,{"netCDF4":fake}), \
+                mock.patch.dict(os.environ,{"AER_NETCDF_LIB":""}):
+            self.assertIn(str(library),nc.netcdf_candidates())
 
     def test_semantic_export(self):
         src=V/"paged.nc"

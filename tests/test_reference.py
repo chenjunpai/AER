@@ -32,3 +32,9 @@ class Decode(unittest.TestCase):
                     np.array_equal(reference.decode(b, shape), sample.astype("u4"))
                 )
         self.assertTrue(set(range(7)) <= seen)
+
+    def test_reference_shape_validation(self):
+        a = np.arange(16 * 16, dtype="u4").reshape(16, 16)
+        b = a.astype("<u4").tobytes()
+        with self.assertRaises(ValueError):
+            reference.decode(b"\0" + b, a.shape, np.zeros((2, 2), "i4"))

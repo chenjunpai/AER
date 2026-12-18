@@ -26,6 +26,12 @@ def attributes(attrs):
         raw = base64.b64decode(s)
         if t == 2:
             value = text(raw)
+            # Match netCDF4-python's xarray-facing text-attribute adaptation while
+            # Reader continues to expose and verify the exact stored NC_CHAR bytes.
+            if isinstance(value, str):
+                value = value.rstrip("\x00")
+            elif isinstance(value, bytes):
+                value = value.rstrip(b"\x00")
         else:
             a = (
                 [text(x) for x in nc.stringlist(raw, n)]

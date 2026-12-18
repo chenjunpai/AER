@@ -128,7 +128,7 @@ static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
   s->pivot = (unsigned)mode >> 4;
   mode &= 15;
   s->hi = UINT32_MAX;
-  s->pos = 5 + 2 * count(mode);
+  s->pos = 5u + 2u * (size_t)count(mode);
   int coeff[64] = {0};
   if (s->cap < s->pos + 4)
     return 0;
@@ -156,7 +156,7 @@ static size_t run(State *s, const uint32_t *src, uint32_t *dst, unsigned w,
     for (int j = 0; j < 4; j++)
       s->code = (s->code << 8) | s->in[s->pos++];
   } else {
-    s->out[0] = (uint8_t)(mode + 16 * s->pivot);
+    s->out[0] = (uint8_t)((unsigned)mode + 16u * s->pivot);
     put32(s->out + 1, src[0]);
   }
   for (unsigned y = 0; y < h; y++) {
@@ -331,14 +331,14 @@ size_t aer_try(const uint32_t *a, unsigned w, unsigned h, uint8_t *out,
                const uint32_t *ref) {
   int base = mode & 15;
   if (!a || !valid(w, h) || !out || mode < 7 || mode > 30 ||
-      base < 7 || base > 14 || cap < 9u + 2u * count(base) ||
+      base < 7 || base > 14 || cap < 9u + 2u * (size_t)count(base) ||
       !param || (base >= 13 && !ref))
     return 0;
   State s = {0};
   s.out = out;
   s.cap = cap;
   if (base >= 9)
-    memcpy(out + 5, param, 2 * count(base));
+    memcpy(out + 5, param, 2u * (size_t)count(base));
   return run(&s, a, NULL, w, h, mode, ref);
 }
 

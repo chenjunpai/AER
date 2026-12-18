@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: Please cite this software together with its version, wire revision, input digests, and experimental configuration.
+title: "AER-NC: Lossless Scientific Array Archives"
+type: software
+authors:
+  - family-names: Chen
+    given-names: Junpai
+version: 5.0.1
+license: MIT
+abstract: "AER-NC provides Compact and Bytewise lossless archival modes for scientific data. Software 5.0.1 retains wire revision 4."
+date-released: 2026-12-17

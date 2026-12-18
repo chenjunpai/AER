@@ -11,6 +11,9 @@ def decode(buf, shape, ref=None):
     h, w = shape
     n = h * w
     need(1 <= w <= 512 and 1 <= h <= 512 and 1 <= len(buf) <= 4 * n + 1)
+    if ref is not None:
+        ref = np.require(ref, dtype="i4", requirements=["C", "A"])
+        need(ref.shape == (h, w), "reference size")
     mode = buf[0]
     pivot = 23 <= mode <= 30
     if pivot:
